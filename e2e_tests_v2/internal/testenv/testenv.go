@@ -50,6 +50,10 @@ const (
 	PatchJobStateTimedOut            = "TIMED_OUT"
 	PatchJobStateCanceled            = "CANCELED"
 
+	// serialOutputCleanupTimeout caps best-effort serial log collection during VM cleanup
+	// so it cannot starve VM deletion within CleanupTimeout.
+	serialOutputCleanupTimeout = 30 * time.Second
+
 	// vmMaxRunDurationBuffer is added beyond test timeout + cleanup timeout when setting GCE's
 	// automatic VM self-deletion TTL so normal test runs and cleanup are never interrupted.
 	vmMaxRunDurationBuffer = 5 * time.Minute
@@ -549,7 +553,10 @@ func New(t *testing.T, timeout time.Duration) *Test {
 	}
 
 	goDeadline, hasGoDeadline := t.Deadline()
-	acquireDeadline := effectiveTestDeadline(time.Now(), suite.Config.TestTimeout, suite.Config.CleanupTimeout, goDeadline, hasGoDeadline)
+	acquireDeadline, err := effectiveTestDeadline(time.Now(), suite.Config.TestTimeout, suite.Config.CleanupTimeout, goDeadline, hasGoDeadline)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
 	acquireCtx, acquireCancel := context.WithDeadline(context.Background(), acquireDeadline)
 	defer acquireCancel()
 
@@ -561,7 +568,10 @@ func New(t *testing.T, timeout time.Duration) *Test {
 
 	// Recompute after acquiring the lease so testTimeout is measured from actual test start,
 	// while still leaving CleanupTimeout before go test's hard deadline for t.Cleanup handlers.
-	testDeadline := effectiveTestDeadline(time.Now(), testTimeout, suite.Config.CleanupTimeout, goDeadline, hasGoDeadline)
+	testDeadline, err := effectiveTestDeadline(time.Now(), testTimeout, suite.Config.CleanupTimeout, goDeadline, hasGoDeadline)
+	if err != nil {
+		t.Fatalf("after acquiring lease: %v", err)
+	}
 	ctx, cancel := context.WithDeadline(context.Background(), testDeadline)
 	t.Cleanup(cancel)
 
@@ -636,21 +646,11 @@ func (test *Test) CreateVM(image, machineType string, customMetadata map[string]
 
 	// Register serial output recording and idempotent VM deletion on test cleanup
 	test.t.Cleanup(func() {
-		diagCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		serial, err := test.Suite.Compute.SerialOutput(diagCtx, planned.Project, planned.Zone, planned.Name)
-		artDir := filepath.Dir(test.Suite.Config.ArtifactFile)
-		if err == nil && serial != "" && artDir != "" && artDir != "." {
-			_ = os.MkdirAll(artDir, 0o755)
-			logFile := filepath.Join(artDir, fmt.Sprintf("%s-serial.log", planned.Name))
-			_ = os.WriteFile(logFile, []byte(serial), 0o644)
-		} else if err == nil && serial != "" {
-			logFile := fmt.Sprintf("%s-serial.log", planned.Name)
-			_ = os.WriteFile(logFile, []byte(serial), 0o644)
-		}
-
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), test.Suite.Config.CleanupTimeout)
+		cleanupCtx, cleanupCancel := test.cleanupContext()
 		defer cleanupCancel()
+
+		test.saveSerialOutput(cleanupCtx, planned)
+
 		if err := test.Suite.Compute.DeleteVM(cleanupCtx, planned.Project, planned.Zone, planned.Name); err != nil {
 			test.t.Errorf("cleanup instance %s/%s/%s: %v", planned.Project, planned.Zone, planned.Name, err)
 		}
@@ -736,7 +736,7 @@ func (test *Test) CreateOSPolicyAssignment(vm *gcp.VM, assignment *osconfig.OSPo
 	assignmentID := vm.Name
 	fullName := fmt.Sprintf("projects/%s/locations/%s/osPolicyAssignments/%s", test.Project, test.Zone, assignmentID)
 	test.t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), test.Suite.Config.CleanupTimeout)
+		cleanupCtx, cancel := test.cleanupContext()
 		defer cancel()
 		if err := test.Suite.Compute.DeleteOSPolicyAssignment(cleanupCtx, fullName); err != nil {
 			test.t.Errorf("cleanup os policy assignment %s: %v", fullName, err)
@@ -905,7 +905,7 @@ func (test *Test) CreateGuestPolicy(vm *gcp.VM, policy *osconfigv1beta.GuestPoli
 	policyName := fmt.Sprintf("projects/%s/guestPolicies/%s", test.Project, policyID)
 
 	test.t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), test.Suite.Config.CleanupTimeout)
+		cleanupCtx, cancel := test.cleanupContext()
 		defer cancel()
 		if err := test.Suite.Compute.DeleteGuestPolicy(cleanupCtx, policyName); err != nil {
 			test.t.Errorf("failed to cleanup guest policy %s: %v", policyName, err)
@@ -941,16 +941,75 @@ func (test *Test) WaitForPackageInManager(vm *gcp.VM, manager, pkgName string) e
 	})
 }
 
-func effectiveTestDeadline(now time.Time, testTimeout, cleanupBuffer time.Duration, goDeadline time.Time, hasGoDeadline bool) time.Time {
+func effectiveTestDeadline(now time.Time, testTimeout, cleanupBuffer time.Duration, goDeadline time.Time, hasGoDeadline bool) (time.Time, error) {
 	deadline := now.Add(testTimeout)
-	if !hasGoDeadline {
-		return deadline
+	if hasGoDeadline {
+		safeDeadline := goDeadline.Add(-cleanupBuffer)
+		if safeDeadline.Before(deadline) {
+			deadline = safeDeadline
+		}
 	}
-	safeDeadline := goDeadline.Add(-cleanupBuffer)
-	if safeDeadline.Before(deadline) {
-		return safeDeadline
+	if !deadline.After(now) {
+		if hasGoDeadline {
+			return time.Time{}, fmt.Errorf("insufficient time remaining before go test deadline %s (cleanup buffer: %s)", goDeadline.Format(time.RFC3339), cleanupBuffer)
+		}
+		return time.Time{}, fmt.Errorf("test timeout must be positive, got %s", testTimeout)
+	}
+	return deadline, nil
+}
+
+func cleanupDeadline(now time.Time, cleanupTimeout time.Duration, goDeadline time.Time, hasGoDeadline bool) time.Time {
+	deadline := now.Add(cleanupTimeout)
+	if hasGoDeadline && goDeadline.Before(deadline) {
+		return goDeadline
 	}
 	return deadline
+}
+
+func serialOutputTimeout(remaining time.Duration) time.Duration {
+	if remaining <= 0 {
+		return 0
+	}
+	return min(serialOutputCleanupTimeout, remaining/4)
+}
+
+func (test *Test) cleanupContext() (context.Context, context.CancelFunc) {
+	var (
+		goDeadline    time.Time
+		hasGoDeadline bool
+	)
+	if test.t != nil {
+		goDeadline, hasGoDeadline = test.t.Deadline()
+	}
+	deadline := cleanupDeadline(time.Now(), test.Suite.Config.CleanupTimeout, goDeadline, hasGoDeadline)
+	return context.WithDeadline(context.Background(), deadline)
+}
+
+func (test *Test) saveSerialOutput(cleanupCtx context.Context, vm gcp.VM) {
+	deadline, ok := cleanupCtx.Deadline()
+	if !ok {
+		return
+	}
+	diagTimeout := serialOutputTimeout(time.Until(deadline))
+	if diagTimeout <= 0 {
+		return
+	}
+
+	diagCtx, cancel := context.WithTimeout(cleanupCtx, diagTimeout)
+	defer cancel()
+
+	serial, err := test.Suite.Compute.SerialOutput(diagCtx, vm.Project, vm.Zone, vm.Name)
+	if err != nil || serial == "" {
+		return
+	}
+
+	logFile := fmt.Sprintf("%s-serial.log", vm.Name)
+	artDir := filepath.Dir(test.Suite.Config.ArtifactFile)
+	if artDir != "" && artDir != "." {
+		_ = os.MkdirAll(artDir, 0o755)
+		logFile = filepath.Join(artDir, logFile)
+	}
+	_ = os.WriteFile(logFile, []byte(serial), 0o644)
 }
 
 func (test *Test) vmMaxRunDuration(now time.Time) time.Duration {
