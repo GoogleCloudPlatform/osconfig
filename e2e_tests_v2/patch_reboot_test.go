@@ -173,7 +173,6 @@ var (
 		gcp.MetadataKeyLinuxStartupScript: suseRebootStartupScript,
 	}
 	windowsRebootMetadata = map[string]string{
-		"sysprep-specialize-script-ps1":     windowsSetWsus,
 		gcp.MetadataKeyWindowsStartupScript: windowsRebootStartupScript,
 	}
 
@@ -192,6 +191,31 @@ func generateRebootPatchJobRequest(desc string, vm *gcp.VM, rebootConfig string,
 	}, timeout)
 }
 
+func verifyVMDidNotReboot(test *testenv.Test, vm *gcp.VM) error {
+	boot2Count, err := test.SerialOutputCount(vm, bootRecord2Marker)
+	if err != nil {
+		return fmt.Errorf("failed to check serial output on VM %q for unexpected reboot marker %q: %w", vm.Name, bootRecord2Marker, err)
+	}
+	if boot2Count > 0 {
+		return fmt.Errorf("VM %q rebooted unexpectedly with RebootConfig=NEVER: found second-boot marker %q %d time(s) in serial output", vm.Name, bootRecord2Marker, boot2Count)
+	}
+	boot1Count, err := test.SerialOutputCount(vm, bootRecord1Marker)
+	if err != nil {
+		return fmt.Errorf("failed to check serial output on VM %q for initial-boot marker %q: %w", vm.Name, bootRecord1Marker, err)
+	}
+	if boot1Count == 0 {
+		return fmt.Errorf("VM %q serial output is missing initial-boot marker %q: cannot confirm boot-count startup script ran", vm.Name, bootRecord1Marker)
+	}
+	return nil
+}
+
+func verifyVMRebooted(test *testenv.Test, vm *gcp.VM) error {
+	if _, err := test.WaitForSerialOutputCount(vm, bootRecord2Marker, 1); err != nil {
+		return fmt.Errorf("VM %q did not reboot as expected with RebootConfig=DEFAULT (waiting for second-boot marker %q in serial output): %w", vm.Name, bootRecord2Marker, err)
+	}
+	return nil
+}
+
 // TestOSPatchJobDoesNotReboot verifies that RebootConfig=NEVER prevents rebooting
 // even when a reboot is required, reporting SucceededRebootRequiredInstanceCount == 1.
 // This migrates "[PatchJob does not reboot]" from e2e_tests/test_suites/patch/patch.go.
@@ -202,24 +226,28 @@ func TestOSPatchJobDoesNotReboot(t *testing.T) {
 
 			test := testenv.New(t, tc.Timeout)
 
-			var vm *gcp.VM
+			var (
+				vm  *gcp.VM
+				job *osconfig.PatchJob
+				err error
+			)
+
 			test.Step("create VM", func(ctx context.Context) error {
-				var err error
 				vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 				return err
 			})
 
-			test.Step("wait for reboot setup and OS Config agent ready", func(ctx context.Context) error {
-				if _, err := test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1); err != nil {
-					return err
-				}
-				_, err := test.WaitForInventory(vm)
+			test.Step("wait for reboot setup", func(ctx context.Context) error {
+				_, err = test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1)
 				return err
 			})
 
-			var job *osconfig.PatchJob
+			test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
+				_, err = test.WaitForInventory(vm)
+				return err
+			})
+
 			test.Step("execute patch job with RebootConfig NEVER", func(ctx context.Context) error {
-				var err error
 				req := generateRebootPatchJobRequest("e2e patch job NEVER reboot test", vm, rebootConfigNever, tc.Timeout)
 				job, err = test.ExecutePatchJob(req)
 				return err
@@ -237,21 +265,7 @@ func TestOSPatchJobDoesNotReboot(t *testing.T) {
 			})
 
 			test.Step("verify VM did not reboot", func(ctx context.Context) error {
-				boot2Count, err := test.SerialOutputCount(vm, bootRecord2Marker)
-				if err != nil {
-					return fmt.Errorf("read boot 2 count from serial output after RebootConfig=NEVER: %w", err)
-				}
-				if boot2Count > 0 {
-					return fmt.Errorf("instance should not have rebooted with RebootConfig=NEVER, found %d boot 2 records in serial output", boot2Count)
-				}
-				boot1Count, err := test.SerialOutputCount(vm, bootRecord1Marker)
-				if err != nil {
-					return fmt.Errorf("read boot 1 count from serial output after RebootConfig=NEVER: %w", err)
-				}
-				if boot1Count == 0 {
-					return fmt.Errorf("expected at least 1 boot 1 record in serial output, found 0")
-				}
-				return nil
+				return verifyVMDidNotReboot(test, vm)
 			})
 		})
 	}
@@ -267,24 +281,28 @@ func TestOSPatchJobTriggersReboot(t *testing.T) {
 
 			test := testenv.New(t, tc.Timeout)
 
-			var vm *gcp.VM
+			var (
+				vm  *gcp.VM
+				job *osconfig.PatchJob
+				err error
+			)
+
 			test.Step("create VM", func(ctx context.Context) error {
-				var err error
 				vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 				return err
 			})
 
-			test.Step("wait for reboot setup and OS Config agent ready", func(ctx context.Context) error {
-				if _, err := test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1); err != nil {
-					return err
-				}
-				_, err := test.WaitForInventory(vm)
+			test.Step("wait for reboot setup", func(ctx context.Context) error {
+				_, err = test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1)
 				return err
 			})
 
-			var job *osconfig.PatchJob
+			test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
+				_, err = test.WaitForInventory(vm)
+				return err
+			})
+
 			test.Step("execute patch job with RebootConfig DEFAULT", func(ctx context.Context) error {
-				var err error
 				req := generateRebootPatchJobRequest("e2e patch job DEFAULT reboot test", vm, rebootConfigDefault, tc.Timeout)
 				job, err = test.ExecutePatchJob(req)
 				return err
@@ -302,10 +320,7 @@ func TestOSPatchJobTriggersReboot(t *testing.T) {
 			})
 
 			test.Step("verify VM rebooted", func(ctx context.Context) error {
-				if _, err := test.WaitForSerialOutputCount(vm, bootRecord2Marker, 1); err != nil {
-					return fmt.Errorf("wait for reboot in serial output after RebootConfig=DEFAULT: %w", err)
-				}
-				return nil
+				return verifyVMRebooted(test, vm)
 			})
 		})
 	}
