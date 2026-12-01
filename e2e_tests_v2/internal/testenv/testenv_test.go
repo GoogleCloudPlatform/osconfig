@@ -22,7 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/config"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"google.golang.org/api/osconfig/v1"
@@ -382,5 +384,176 @@ func TestStepExecution(t *testing.T) {
 
 	if !executed {
 		t.Error("expected step function to execute")
+	}
+}
+
+func TestEffectiveTestDeadline(t *testing.T) {
+	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+	cleanup := 5 * time.Minute
+
+	tests := []struct {
+		name          string
+		testTimeout   time.Duration
+		goDeadline    time.Time
+		hasGoDeadline bool
+		want          time.Time
+		wantErr       bool
+	}{
+		{
+			name:          "no go test deadline, returns now plus testTimeout",
+			testTimeout:   60 * time.Minute,
+			hasGoDeadline: false,
+			want:          now.Add(60 * time.Minute),
+		},
+		{
+			name:          "go test deadline after testTimeout plus cleanup buffer, returns now plus testTimeout",
+			testTimeout:   60 * time.Minute,
+			goDeadline:    now.Add(90 * time.Minute),
+			hasGoDeadline: true,
+			want:          now.Add(60 * time.Minute),
+		},
+		{
+			name:          "go test deadline equals testTimeout, returns goDeadline minus cleanup buffer",
+			testTimeout:   60 * time.Minute,
+			goDeadline:    now.Add(60 * time.Minute),
+			hasGoDeadline: true,
+			want:          now.Add(55 * time.Minute),
+		},
+		{
+			name:          "go test deadline shorter than testTimeout, returns goDeadline minus cleanup buffer",
+			testTimeout:   60 * time.Minute,
+			goDeadline:    now.Add(20 * time.Minute),
+			hasGoDeadline: true,
+			want:          now.Add(15 * time.Minute),
+		},
+		{
+			name:          "go test deadline within cleanup buffer, returns insufficient time error",
+			testTimeout:   60 * time.Minute,
+			goDeadline:    now.Add(3 * time.Minute),
+			hasGoDeadline: true,
+			wantErr:       true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := effectiveTestDeadline(now, tc.testTimeout, cleanup, tc.goDeadline, tc.hasGoDeadline)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("effectiveTestDeadline() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if !tc.wantErr && !got.Equal(tc.want) {
+				t.Errorf("effectiveTestDeadline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVMMaxRunDuration(t *testing.T) {
+	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+	suite := &Suite{
+		Config: config.Config{
+			TestTimeout:    60 * time.Minute,
+			CleanupTimeout: 5 * time.Minute,
+		},
+	}
+
+	ctxWithDeadline, cancel := context.WithDeadline(context.Background(), now.Add(40*time.Minute))
+	defer cancel()
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		want time.Duration
+	}{
+		{
+			name: "context with deadline, returns remaining plus cleanup timeout and buffer",
+			ctx:  ctxWithDeadline,
+			want: 50 * time.Minute,
+		},
+		{
+			name: "context without deadline, returns test timeout plus cleanup timeout and buffer",
+			ctx:  context.Background(),
+			want: 70 * time.Minute,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			test := &Test{Suite: suite, Context: tc.ctx}
+			if got := test.vmMaxRunDuration(now); got != tc.want {
+				t.Errorf("vmMaxRunDuration() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCleanupDeadline(t *testing.T) {
+	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
+	cleanupTimeout := 5 * time.Minute
+
+	tests := []struct {
+		name          string
+		goDeadline    time.Time
+		hasGoDeadline bool
+		want          time.Time
+	}{
+		{
+			name:          "no go test deadline, returns now plus cleanupTimeout",
+			hasGoDeadline: false,
+			want:          now.Add(5 * time.Minute),
+		},
+		{
+			name:          "go test deadline after cleanupTimeout, returns now plus cleanupTimeout",
+			goDeadline:    now.Add(10 * time.Minute),
+			hasGoDeadline: true,
+			want:          now.Add(5 * time.Minute),
+		},
+		{
+			name:          "go test deadline before cleanupTimeout, returns goDeadline",
+			goDeadline:    now.Add(3 * time.Minute),
+			hasGoDeadline: true,
+			want:          now.Add(3 * time.Minute),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := cleanupDeadline(now, cleanupTimeout, tc.goDeadline, tc.hasGoDeadline)
+			if !got.Equal(tc.want) {
+				t.Errorf("cleanupDeadline() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSerialOutputTimeout(t *testing.T) {
+	tests := []struct {
+		name      string
+		remaining time.Duration
+		want      time.Duration
+	}{
+		{
+			name:      "remaining cleanup time above cap, returns serialOutputCleanupTimeout",
+			remaining: 5 * time.Minute,
+			want:      serialOutputCleanupTimeout,
+		},
+		{
+			name:      "short remaining cleanup time, returns quarter of remaining time",
+			remaining: 40 * time.Second,
+			want:      10 * time.Second,
+		},
+		{
+			name:      "zero or negative remaining time, returns zero",
+			remaining: -time.Second,
+			want:      0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := serialOutputTimeout(tc.remaining); got != tc.want {
+				t.Errorf("serialOutputTimeout(%v) = %v, want %v", tc.remaining, got, tc.want)
+			}
+		})
 	}
 }
