@@ -19,6 +19,7 @@ package e2etests_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,27 +192,55 @@ func generateRebootPatchJobRequest(desc string, vm *gcp.VM, rebootConfig string,
 	}, timeout)
 }
 
+func waitForSerialMarker(test *testenv.Test, vm *gcp.VM, marker string) error {
+	return gcp.PollUntil(test.Context, test.Suite.Config.PollInterval, fmt.Sprintf("serial output marker %q on %s", marker, vm.Name), func(ctx context.Context) (string, bool, error) {
+		serial, err := test.GetSerialOutput(vm)
+		if err != nil {
+			if gcp.IsTransientComputeError(err) {
+				return fmt.Sprintf("transient error reading serial output (%v)", err), false, nil
+			}
+			return "", false, err
+		}
+		if !strings.Contains(serial, marker) {
+			return fmt.Sprintf("marker %q not yet found in serial output", marker), false, nil
+		}
+		return fmt.Sprintf("found marker %q", marker), true, nil
+	})
+}
+
 func verifyVMDidNotReboot(test *testenv.Test, vm *gcp.VM) error {
-	boot2Count, err := test.SerialOutputCount(vm, bootRecord2Marker)
+	serial, err := test.GetSerialOutput(vm)
 	if err != nil {
-		return fmt.Errorf("failed to check serial output on VM %q for unexpected reboot marker %q: %w", vm.Name, bootRecord2Marker, err)
+		return fmt.Errorf("failed to read serial output on VM %q: %w", vm.Name, err)
 	}
-	if boot2Count > 0 {
+	if boot2Count := strings.Count(serial, bootRecord2Marker); boot2Count > 0 {
 		return fmt.Errorf("VM %q rebooted unexpectedly with RebootConfig=NEVER: found second-boot marker %q %d time(s) in serial output", vm.Name, bootRecord2Marker, boot2Count)
 	}
-	boot1Count, err := test.SerialOutputCount(vm, bootRecord1Marker)
-	if err != nil {
-		return fmt.Errorf("failed to check serial output on VM %q for initial-boot marker %q: %w", vm.Name, bootRecord1Marker, err)
-	}
-	if boot1Count == 0 {
+	if !strings.Contains(serial, bootRecord1Marker) {
 		return fmt.Errorf("VM %q serial output is missing initial-boot marker %q: cannot confirm boot-count startup script ran", vm.Name, bootRecord1Marker)
 	}
 	return nil
 }
 
 func verifyVMRebooted(test *testenv.Test, vm *gcp.VM) error {
-	if _, err := test.WaitForSerialOutputCount(vm, bootRecord2Marker, 1); err != nil {
+	if err := waitForSerialMarker(test, vm, bootRecord2Marker); err != nil {
 		return fmt.Errorf("VM %q did not reboot as expected with RebootConfig=DEFAULT (waiting for second-boot marker %q in serial output): %w", vm.Name, bootRecord2Marker, err)
+	}
+	return nil
+}
+
+func verifyPatchJobRequiresReboot(pj *osconfig.PatchJob) error {
+	summary := pj.InstanceDetailsSummary
+	if summary.SucceededRebootRequiredInstanceCount != 1 || summary.SucceededInstanceCount != 0 {
+		return fmt.Errorf("expected patch job summary to report reboot required (SucceededRebootRequiredInstanceCount == 1, SucceededInstanceCount == 0), got summary: %+v", summary)
+	}
+	return nil
+}
+
+func verifyPatchJobDoesNotRequireReboot(pj *osconfig.PatchJob) error {
+	summary := pj.InstanceDetailsSummary
+	if summary.SucceededInstanceCount != 1 || summary.SucceededRebootRequiredInstanceCount != 0 {
+		return fmt.Errorf("expected patch job summary to report no reboot required (SucceededInstanceCount == 1, SucceededRebootRequiredInstanceCount == 0), got summary: %+v", summary)
 	}
 	return nil
 }
@@ -238,8 +267,7 @@ func TestOSPatchJobDoesNotReboot(t *testing.T) {
 			})
 
 			test.Step("wait for reboot setup", func(ctx context.Context) error {
-				_, err = test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1)
-				return err
+				return waitForSerialMarker(test, vm, rebootSetupDoneMarker)
 			})
 
 			test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
@@ -258,10 +286,7 @@ func TestOSPatchJobDoesNotReboot(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if pj.InstanceDetailsSummary.SucceededRebootRequiredInstanceCount != 1 || pj.InstanceDetailsSummary.SucceededInstanceCount != 0 {
-					return fmt.Errorf("expected SucceededRebootRequiredInstanceCount == 1 and SucceededInstanceCount == 0 for RebootConfig=NEVER, got summary: %+v", pj.InstanceDetailsSummary)
-				}
-				return nil
+				return verifyPatchJobRequiresReboot(pj)
 			})
 
 			test.Step("verify VM did not reboot", func(ctx context.Context) error {
@@ -293,8 +318,7 @@ func TestOSPatchJobTriggersReboot(t *testing.T) {
 			})
 
 			test.Step("wait for reboot setup", func(ctx context.Context) error {
-				_, err = test.WaitForSerialOutputCount(vm, rebootSetupDoneMarker, 1)
-				return err
+				return waitForSerialMarker(test, vm, rebootSetupDoneMarker)
 			})
 
 			test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
@@ -313,10 +337,7 @@ func TestOSPatchJobTriggersReboot(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				if pj.InstanceDetailsSummary.SucceededInstanceCount != 1 || pj.InstanceDetailsSummary.SucceededRebootRequiredInstanceCount != 0 {
-					return fmt.Errorf("expected SucceededInstanceCount == 1 and SucceededRebootRequiredInstanceCount == 0 after RebootConfig=DEFAULT reboot, got summary: %+v", pj.InstanceDetailsSummary)
-				}
-				return nil
+				return verifyPatchJobDoesNotRequireReboot(pj)
 			})
 
 			test.Step("verify VM rebooted", func(ctx context.Context) error {
