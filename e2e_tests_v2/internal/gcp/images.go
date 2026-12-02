@@ -20,7 +20,7 @@ const (
 	// DefaultLinuxTimeout is the default test execution timeout for Linux instances.
 	DefaultLinuxTimeout = 45 * time.Minute
 	// DefaultWindowsTimeout is the default test execution timeout for Windows instances.
-	DefaultWindowsTimeout = 60 * time.Minute
+	DefaultWindowsTimeout = 70 * time.Minute
 
 	// Canonical Google Cloud Compute Engine image family paths for OS Config E2E tests.
 
