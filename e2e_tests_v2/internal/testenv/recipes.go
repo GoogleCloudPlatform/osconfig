@@ -49,11 +49,19 @@ func BuildRecipeStepsPolicy(recipeName, pkgManager string) (*osconfigv1beta.Gues
 
 	switch pm {
 	case "googet":
+		windowsArtifacts := append(artifacts, &osconfigv1beta.SoftwareRecipeArtifact{
+			AllowInsecure: true,
+			Id:            "msi-test",
+			Gcs: &osconfigv1beta.SoftwareRecipeArtifactGcs{
+				Bucket: testResourceBucket,
+				Object: "OSPolicies/googlechromestandaloneenterprise64.msi",
+			},
+		})
 		return &osconfigv1beta.GuestPolicy{
 			Recipes: []*osconfigv1beta.SoftwareRecipe{
 				{
 					Name:         recipeName,
-					Artifacts:    artifacts,
+					Artifacts:    windowsArtifacts,
 					InstallSteps: windowsRecipeSteps(),
 				},
 			},
@@ -256,6 +264,13 @@ func windowsRecipeSteps() []*osconfigv1beta.SoftwareRecipeStep {
 				ArtifactId:  "zip-test",
 				Destination: `\\?\c:\zip-test`,
 				Type:        "ZIP",
+			},
+		},
+		{
+			MsiInstallation: &osconfigv1beta.SoftwareRecipeStepInstallMsi{
+				ArtifactId:       "msi-test",
+				Flags:            []string{"/qn", "/norestart", "/i"},
+				AllowedExitCodes: []int64{0, 3010},
 			},
 		},
 	}
