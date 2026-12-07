@@ -1001,6 +1001,12 @@ func (test *Test) WaitForPackageVersionChanged(vm *gcp.VM, manager, pkgName, old
 	})
 }
 
+// GetSerialOutput returns the instance's serial port 1 output.
+func (test *Test) GetSerialOutput(vm *gcp.VM) (string, error) {
+	test.t.Helper()
+	return test.Suite.Compute.SerialOutput(test.Context, vm.Project, vm.Zone, vm.Name)
+}
+
 // WaitForGuestAttribute polls the instance until the guest attribute at queryPath is present.
 func (test *Test) WaitForGuestAttribute(vm *gcp.VM, queryPath string) error {
 	test.t.Helper()
