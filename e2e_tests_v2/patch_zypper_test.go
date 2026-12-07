@@ -18,6 +18,7 @@ package e2etests_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -33,72 +34,67 @@ func generateZypperPatchJobRequest(desc string, vm *gcp.VM, zypper *osconfig.Zyp
 	}, timeout)
 }
 
-func runZypperPatchTest(t *testing.T, tc gcp.OSTarget, stepName, reqDesc string, zypperSettings *osconfig.ZypperSettings) {
-	t.Helper()
-
-	test := testenv.New(t, tc.Timeout)
-
-	var vm *gcp.VM
-	test.Step("create VM", func(ctx context.Context) error {
-		var err error
-		vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
-		return err
-	})
-
-	test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
-		_, err := test.WaitForInventory(vm)
-		return err
-	})
-
-	test.Step(stepName, func(ctx context.Context) error {
-		req := generateZypperPatchJobRequest(reqDesc, vm, zypperSettings, tc.Timeout)
-		job, err := test.ExecutePatchJob(req)
-		if err != nil {
-			return err
-		}
-		_, err = test.WaitForPatchJob(job.Name)
-		return err
-	})
-}
-
-// TestOSPatchZypperExcludes verifies that Zypper patching with excludes, WithOptional,
-// WithUpdate, categories, and severities succeeds.
-// This migrates "[Zypper excludes, WithOptional, WithUpdate, Categories and Severities]" from e2e_tests/test_suites/patch/patch.go.
-func TestOSPatchZypperExcludes(t *testing.T) {
-	for _, tc := range gcp.ZypperTargets {
-		t.Run(tc.Name, func(t *testing.T) {
-			t.Parallel()
-
-			runZypperPatchTest(t, tc,
-				"execute and await patch job with Zypper settings",
-				"e2e zypper patch job test",
-				&osconfig.ZypperSettings{
-					Excludes:     []string{"patch-1", "/patch-2/"},
-					WithOptional: true,
-					WithUpdate:   true,
-					Categories:   []string{"security", "recommended", "feature"},
-					Severities:   []string{"critical", "important", "moderate", "low"},
-				},
-			)
-		})
+// TestOSPatchZypper verifies that Zypper patching succeeds with various settings such as
+// excludes, WithOptional, WithUpdate, categories, severities, and exclusive patches.
+// This migrates "[Zypper excludes, WithOptional, WithUpdate, Categories and Severities]"
+// and "[Zypper exclusivePatches]" from e2e_tests/test_suites/patch/patch.go.
+func TestOSPatchZypper(t *testing.T) {
+	zypperSettingsCases := []struct {
+		name     string
+		settings *osconfig.ZypperSettings
+	}{
+		{
+			name: "excludes",
+			settings: &osconfig.ZypperSettings{
+				Excludes:     []string{"patch-1", "/patch-2/"},
+				WithOptional: true,
+				WithUpdate:   true,
+				Categories:   []string{"security", "recommended", "feature"},
+				Severities:   []string{"critical", "important", "moderate", "low"},
+			},
+		},
+		{
+			name: "exclusive_patches",
+			settings: &osconfig.ZypperSettings{
+				ExclusivePatches: []string{"patch-1"},
+			},
+		},
 	}
-}
 
-// TestOSPatchZypperExclusivePatches verifies that Zypper patching with ExclusivePatches succeeds
-// without error.
-// This migrates "[Zypper exclusivePatches]" from e2e_tests/test_suites/patch/patch.go.
-func TestOSPatchZypperExclusivePatches(t *testing.T) {
-	for _, tc := range gcp.ZypperTargets {
-		t.Run(tc.Name, func(t *testing.T) {
-			t.Parallel()
+	for _, sc := range zypperSettingsCases {
+		for _, tc := range gcp.ZypperTargets {
+			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
+				t.Parallel()
 
-			runZypperPatchTest(t, tc,
-				"execute and await patch job with Zypper exclusive patches",
-				"e2e zypper exclusive patches test",
-				&osconfig.ZypperSettings{
-					ExclusivePatches: []string{"patch-1"},
-				},
-			)
-		})
+				test := testenv.New(t, tc.Timeout)
+
+				var (
+					vm  *gcp.VM
+					job *osconfig.PatchJob
+					err error
+				)
+
+				test.Step("create VM", func(ctx context.Context) error {
+					vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
+					return err
+				})
+
+				test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
+					_, err = test.WaitForInventory(vm)
+					return err
+				})
+
+				test.Step("execute patch job with Zypper settings", func(ctx context.Context) error {
+					req := generateZypperPatchJobRequest(fmt.Sprintf("e2e zypper %s patch job test", sc.name), vm, sc.settings, tc.Timeout)
+					job, err = test.ExecutePatchJob(req)
+					return err
+				})
+
+				test.Step("wait for patch job completion", func(ctx context.Context) error {
+					_, err = test.WaitForPatchJob(job.Name)
+					return err
+				})
+			})
+		}
 	}
 }

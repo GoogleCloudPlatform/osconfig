@@ -58,24 +58,29 @@ func TestOSPatchJobExecution(t *testing.T) {
 
 			test := testenv.New(t, tc.Timeout)
 
-			var vm *gcp.VM
+			var (
+				vm  *gcp.VM
+				job *osconfig.PatchJob
+				err error
+			)
+
 			test.Step("create VM", func(ctx context.Context) error {
-				var err error
 				vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 				return err
 			})
 
 			test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
-				_, err := test.WaitForInventory(vm)
+				_, err = test.WaitForInventory(vm)
 				return err
 			})
 
-			test.Step("execute and await patch job", func(ctx context.Context) error {
+			test.Step("execute patch job", func(ctx context.Context) error {
 				req := generateExecutePatchJobRequest("e2e patch job test", vm, &osconfig.PatchConfig{RebootConfig: "DEFAULT"}, tc.Timeout)
-				job, err := test.ExecutePatchJob(req)
-				if err != nil {
-					return err
-				}
+				job, err = test.ExecutePatchJob(req)
+				return err
+			})
+
+			test.Step("wait for patch job completion", func(ctx context.Context) error {
 				_, err = test.WaitForPatchJob(job.Name)
 				return err
 			})

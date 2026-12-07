@@ -66,24 +66,29 @@ func TestOSPatchYum(t *testing.T) {
 
 				test := testenv.New(t, tc.Timeout)
 
-				var vm *gcp.VM
+				var (
+					vm  *gcp.VM
+					job *osconfig.PatchJob
+					err error
+				)
+
 				test.Step("create VM", func(ctx context.Context) error {
-					var err error
 					vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 					return err
 				})
 
 				test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
-					_, err := test.WaitForInventory(vm)
+					_, err = test.WaitForInventory(vm)
 					return err
 				})
 
-				test.Step("execute and await patch job with YUM settings", func(ctx context.Context) error {
+				test.Step("execute patch job with YUM settings", func(ctx context.Context) error {
 					req := generateYumPatchJobRequest(fmt.Sprintf("e2e yum %s patch job test", sc.name), vm, sc.settings, tc.Timeout)
-					job, err := test.ExecutePatchJob(req)
-					if err != nil {
-						return err
-					}
+					job, err = test.ExecutePatchJob(req)
+					return err
+				})
+
+				test.Step("wait for patch job completion", func(ctx context.Context) error {
 					pj, err := test.WaitForPatchJob(job.Name)
 					if err != nil {
 						return err
