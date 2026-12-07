@@ -71,13 +71,19 @@ var (
 		"sysprep-specialize-script-ps1": WindowsWSUSSetupScript,
 	}
 
-	// AptTargets contains all Debian / Ubuntu test targets.
-	AptTargets = []OSTarget{
+	// DebianTargets contains all Debian test targets.
+	DebianTargets = []OSTarget{
 		{Name: "debian-12", Image: imageDebian12, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 		{Name: "debian-13", Image: imageDebian13, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
+	}
+
+	ubuntuTargets = []OSTarget{
 		{Name: "ubuntu-2204-lts", Image: imageUbuntu2204, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 		{Name: "ubuntu-2404-lts", Image: imageUbuntu2404, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 	}
+
+	// AptTargets contains all Debian / Ubuntu test targets.
+	AptTargets = concatOSTargets(DebianTargets, ubuntuTargets)
 
 	// YumTargets contains all Enterprise Linux (RHEL, CentOS Stream, Rocky) test targets.
 	YumTargets = []OSTarget{
@@ -130,8 +136,8 @@ func (t OSTarget) withMetadata(metadata map[string]string) OSTarget {
 	return t
 }
 
-// withTargetsMetadata accepts a slice of OSTarget and returns a new slice with additional metadata merged into each target.
-func withTargetsMetadata(targets []OSTarget, metadata map[string]string) []OSTarget {
+// WithTargetsMetadata accepts a slice of OSTarget and returns a new slice with additional metadata merged into each target.
+func WithTargetsMetadata(targets []OSTarget, metadata map[string]string) []OSTarget {
 	res := make([]OSTarget, len(targets))
 	for i, t := range targets {
 		res[i] = t.withMetadata(metadata)
@@ -159,9 +165,9 @@ func concatOSTargets(groups ...[]OSTarget) []OSTarget {
 // TargetsWithFamilyMetadata applies family-specific metadata to all OS target groups.
 func TargetsWithFamilyMetadata(metadata FamilyMetadata) []OSTarget {
 	return concatOSTargets(
-		withTargetsMetadata(AptTargets, metadata.Apt),
-		withTargetsMetadata(YumTargets, metadata.Yum),
-		withTargetsMetadata(ZypperTargets, metadata.Zypper),
-		withTargetsMetadata(WindowsTargets, metadata.Windows),
+		WithTargetsMetadata(AptTargets, metadata.Apt),
+		WithTargetsMetadata(YumTargets, metadata.Yum),
+		WithTargetsMetadata(ZypperTargets, metadata.Zypper),
+		WithTargetsMetadata(WindowsTargets, metadata.Windows),
 	)
 }

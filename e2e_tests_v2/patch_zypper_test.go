@@ -26,27 +26,6 @@ import (
 	"google.golang.org/api/osconfig/v1"
 )
 
-var zypperTestCases = []patchJobTestCase{
-	{
-		name:        "sles-12",
-		image:       "projects/suse-cloud/global/images/family/sles-12",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-	{
-		name:        "sles-15",
-		image:       "projects/suse-cloud/global/images/family/sles-15",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-	{
-		name:        "opensuse-leap-15",
-		image:       "projects/opensuse-cloud/global/images/family/opensuse-leap",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-}
-
 func generateZypperPatchJobRequest(desc string, vm *gcp.VM, zypper *osconfig.ZypperSettings, timeout time.Duration) *osconfig.ExecutePatchJobRequest {
 	return generateExecutePatchJobRequest(desc, vm, &osconfig.PatchConfig{
 		RebootConfig: "DEFAULT",
@@ -54,15 +33,15 @@ func generateZypperPatchJobRequest(desc string, vm *gcp.VM, zypper *osconfig.Zyp
 	}, timeout)
 }
 
-func runZypperPatchTest(t *testing.T, tc patchJobTestCase, stepName, reqDesc string, zypperSettings *osconfig.ZypperSettings) {
+func runZypperPatchTest(t *testing.T, tc gcp.OSTarget, stepName, reqDesc string, zypperSettings *osconfig.ZypperSettings) {
 	t.Helper()
 
-	test := testenv.New(t, tc.timeout)
+	test := testenv.New(t, tc.Timeout)
 
 	var vm *gcp.VM
 	test.Step("create VM", func(ctx context.Context) error {
 		var err error
-		vm, err = test.CreateVM(tc.image, tc.machineType, generateVmMetadata(tc.extraMeta))
+		vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 		return err
 	})
 
@@ -72,7 +51,7 @@ func runZypperPatchTest(t *testing.T, tc patchJobTestCase, stepName, reqDesc str
 	})
 
 	test.Step(stepName, func(ctx context.Context) error {
-		req := generateZypperPatchJobRequest(reqDesc, vm, zypperSettings, tc.timeout)
+		req := generateZypperPatchJobRequest(reqDesc, vm, zypperSettings, tc.Timeout)
 		job, err := test.ExecutePatchJob(req)
 		if err != nil {
 			return err
@@ -86,8 +65,8 @@ func runZypperPatchTest(t *testing.T, tc patchJobTestCase, stepName, reqDesc str
 // WithUpdate, categories, and severities succeeds.
 // This migrates "[Zypper excludes, WithOptional, WithUpdate, Categories and Severities]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchZypperExcludes(t *testing.T) {
-	for _, tc := range zypperTestCases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tc := range gcp.ZypperTargets {
+		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 
 			runZypperPatchTest(t, tc,
@@ -109,8 +88,8 @@ func TestOSPatchZypperExcludes(t *testing.T) {
 // without error.
 // This migrates "[Zypper exclusivePatches]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchZypperExclusivePatches(t *testing.T) {
-	for _, tc := range zypperTestCases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tc := range gcp.ZypperTargets {
+		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 
 			runZypperPatchTest(t, tc,
