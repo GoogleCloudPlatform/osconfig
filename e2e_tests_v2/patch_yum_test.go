@@ -60,7 +60,7 @@ func TestOSPatchYum(t *testing.T) {
 	}
 
 	for _, sc := range yumSettingsCases {
-		for _, tc := range gcp.YumTargets {
+		for _, tc := range gcp.RHELBasedTargets {
 			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
 				t.Parallel()
 

@@ -82,11 +82,11 @@ var (
 		{Name: "ubuntu-2404-lts", Image: imageUbuntu2404, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 	}
 
-	// AptTargets contains all Debian / Ubuntu test targets.
-	AptTargets = concatOSTargets(DebianTargets, ubuntuTargets)
+	// DebianBasedTargets contains all Debian-based (Debian, Ubuntu) test targets.
+	DebianBasedTargets = concatOSTargets(DebianTargets, ubuntuTargets)
 
-	// YumTargets contains all Enterprise Linux (RHEL, CentOS Stream, Rocky) test targets.
-	YumTargets = []OSTarget{
+	// RHELBasedTargets contains all RHEL-based (RHEL, CentOS Stream, Rocky Linux) test targets.
+	RHELBasedTargets = []OSTarget{
 		{Name: "rhel-8", Image: imageRHEL8, MachineType: "e2-standard-4", Timeout: DefaultLinuxTimeout},
 		{Name: "rhel-9", Image: imageRHEL9, MachineType: "e2-standard-4", Timeout: DefaultLinuxTimeout},
 		{Name: "centos-stream-9", Image: imageCentOSStream9, MachineType: "e2-standard-4", Timeout: DefaultLinuxTimeout},
@@ -94,8 +94,8 @@ var (
 		{Name: "rocky-linux-9", Image: imageRockyLinux9, MachineType: "e2-standard-4", Timeout: DefaultLinuxTimeout},
 	}
 
-	// ZypperTargets contains all SUSE / openSUSE test targets.
-	ZypperTargets = []OSTarget{
+	// SLESTargets contains all SUSE / openSUSE test targets.
+	SLESTargets = []OSTarget{
 		{Name: "sles-12", Image: imageSLES12, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 		{Name: "sles-15", Image: imageSLES15, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 		{Name: "opensuse-leap-15", Image: imageOpenSUSELeap, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
@@ -111,7 +111,7 @@ var (
 	}
 
 	// AllTargets contains all supported OS targets across all families.
-	AllTargets = concatOSTargets(AptTargets, YumTargets, ZypperTargets, WindowsTargets)
+	AllTargets = concatOSTargets(DebianBasedTargets, RHELBasedTargets, SLESTargets, WindowsTargets)
 )
 
 // OSTarget represents a standard VM image target for E2E tests.
@@ -147,10 +147,10 @@ func WithTargetsMetadata(targets []OSTarget, metadata map[string]string) []OSTar
 
 // FamilyMetadata defines metadata to be applied to each OS family.
 type FamilyMetadata struct {
-	Apt     map[string]string
-	Yum     map[string]string
-	Zypper  map[string]string
-	Windows map[string]string
+	DebianBased map[string]string
+	RHELBased   map[string]string
+	SLES        map[string]string
+	Windows     map[string]string
 }
 
 // concatOSTargets concatenates multiple slices of OSTarget into a single slice.
@@ -165,9 +165,9 @@ func concatOSTargets(groups ...[]OSTarget) []OSTarget {
 // TargetsWithFamilyMetadata applies family-specific metadata to all OS target groups.
 func TargetsWithFamilyMetadata(metadata FamilyMetadata) []OSTarget {
 	return concatOSTargets(
-		WithTargetsMetadata(AptTargets, metadata.Apt),
-		WithTargetsMetadata(YumTargets, metadata.Yum),
-		WithTargetsMetadata(ZypperTargets, metadata.Zypper),
+		WithTargetsMetadata(DebianBasedTargets, metadata.DebianBased),
+		WithTargetsMetadata(RHELBasedTargets, metadata.RHELBased),
+		WithTargetsMetadata(SLESTargets, metadata.SLES),
 		WithTargetsMetadata(WindowsTargets, metadata.Windows),
 	)
 }

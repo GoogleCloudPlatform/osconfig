@@ -62,7 +62,7 @@ func TestOSPatchZypper(t *testing.T) {
 	}
 
 	for _, sc := range zypperSettingsCases {
-		for _, tc := range gcp.ZypperTargets {
+		for _, tc := range gcp.SLESTargets {
 			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
 				t.Parallel()
 

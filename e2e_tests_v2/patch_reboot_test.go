@@ -178,10 +178,10 @@ var (
 	}
 
 	rebootTargets = gcp.TargetsWithFamilyMetadata(gcp.FamilyMetadata{
-		Apt:     aptRebootMetadata,
-		Yum:     elRebootMetadata,
-		Zypper:  suseRebootMetadata,
-		Windows: windowsRebootMetadata,
+		DebianBased: aptRebootMetadata,
+		RHELBased:   elRebootMetadata,
+		SLES:        suseRebootMetadata,
+		Windows:     windowsRebootMetadata,
 	})
 )
 

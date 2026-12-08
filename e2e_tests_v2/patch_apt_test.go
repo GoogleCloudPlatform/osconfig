@@ -60,7 +60,7 @@ func TestOSPatchApt(t *testing.T) {
 	}
 
 	for _, sc := range aptSettingsCases {
-		for _, tc := range gcp.AptTargets {
+		for _, tc := range gcp.DebianBasedTargets {
 			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
 				t.Parallel()
 
