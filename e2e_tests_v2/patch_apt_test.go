@@ -27,35 +27,6 @@ import (
 	"google.golang.org/api/osconfig/v1"
 )
 
-var aptTestCases = []patchJobTestCase{
-	// Debian
-	{
-		name:        "debian-12",
-		image:       "projects/debian-cloud/global/images/family/debian-12",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-	{
-		name:        "debian-13",
-		image:       "projects/debian-cloud/global/images/family/debian-13",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-	// Ubuntu
-	{
-		name:        "ubuntu-2204-lts",
-		image:       "projects/ubuntu-os-cloud/global/images/family/ubuntu-2204-lts",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-	{
-		name:        "ubuntu-2404-lts",
-		image:       "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64",
-		machineType: "e2-standard-2",
-		timeout:     35 * time.Minute,
-	},
-}
-
 func generateAptPatchJobRequest(desc string, vm *gcp.VM, apt *osconfig.AptSettings, timeout time.Duration) *osconfig.ExecutePatchJobRequest {
 	return generateExecutePatchJobRequest(desc, vm, &osconfig.PatchConfig{
 		RebootConfig: "DEFAULT",
@@ -89,11 +60,11 @@ func TestOSPatchApt(t *testing.T) {
 	}
 
 	for _, sc := range aptSettingsCases {
-		for _, tc := range aptTestCases {
-			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.name), func(t *testing.T) {
+		for _, tc := range gcp.DebianBasedTargets {
+			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
 				t.Parallel()
 
-				test := testenv.New(t, tc.timeout)
+				test := testenv.New(t, tc.Timeout)
 
 				var (
 					vm  *gcp.VM
@@ -102,7 +73,7 @@ func TestOSPatchApt(t *testing.T) {
 				)
 
 				test.Step("create VM", func(ctx context.Context) error {
-					vm, err = test.CreateVM(tc.image, tc.machineType, generateVmMetadata(tc.extraMeta))
+					vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 					return err
 				})
 
@@ -112,7 +83,7 @@ func TestOSPatchApt(t *testing.T) {
 				})
 
 				test.Step("execute patch job with APT settings", func(ctx context.Context) error {
-					req := generateAptPatchJobRequest(fmt.Sprintf("e2e apt %s patch job test", sc.name), vm, sc.settings, tc.timeout)
+					req := generateAptPatchJobRequest(fmt.Sprintf("e2e apt %s patch job test", sc.name), vm, sc.settings, tc.Timeout)
 					job, err = test.ExecutePatchJob(req)
 					return err
 				})
@@ -173,32 +144,15 @@ apt-get update || true
 // ("E: Packages were downgraded and -y was used without --allow-downgrades.") and verifies that the agent
 // automatically retries with --allow-downgrades.
 func TestOSPatchAptDowngrade(t *testing.T) {
-	testCases := []patchJobTestCase{
-		{
-			name:        "debian-12",
-			image:       "projects/debian-cloud/global/images/family/debian-12",
-			machineType: "e2-standard-2",
-			timeout:     35 * time.Minute,
-			extraMeta: map[string]string{
-				gcp.MetadataKeyLinuxStartupScript: aptDowngradeStartupScript(),
-			},
-		},
-		{
-			name:        "debian-13",
-			image:       "projects/debian-cloud/global/images/family/debian-13",
-			machineType: "e2-standard-2",
-			timeout:     35 * time.Minute,
-			extraMeta: map[string]string{
-				gcp.MetadataKeyLinuxStartupScript: aptDowngradeStartupScript(),
-			},
-		},
-	}
+	targets := gcp.WithTargetsMetadata(gcp.DebianTargets, map[string]string{
+		gcp.MetadataKeyLinuxStartupScript: aptDowngradeStartupScript(),
+	})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tc := range targets {
+		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
 
-			test := testenv.New(t, tc.timeout)
+			test := testenv.New(t, tc.Timeout)
 
 			var (
 				vm  *gcp.VM
@@ -207,7 +161,7 @@ func TestOSPatchAptDowngrade(t *testing.T) {
 			)
 
 			test.Step("create VM", func(ctx context.Context) error {
-				vm, err = test.CreateVM(tc.image, tc.machineType, generateVmMetadata(tc.extraMeta))
+				vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 				return err
 			})
 
@@ -219,7 +173,7 @@ func TestOSPatchAptDowngrade(t *testing.T) {
 			test.Step("execute patch job with APT downgrade", func(ctx context.Context) error {
 				req := generateAptPatchJobRequest("e2e apt downgrade patch job test", vm, &osconfig.AptSettings{
 					Type: "DIST",
-				}, tc.timeout)
+				}, tc.Timeout)
 				job, err = test.ExecutePatchJob(req)
 				return err
 			})
