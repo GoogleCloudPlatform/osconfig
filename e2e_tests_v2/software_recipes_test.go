@@ -179,6 +179,8 @@ func createRecipeTestVM(test *testenv.Test, tc recipeTestCase, scriptKey, script
 
 // TestSoftwareRecipeInstall verifies that the OS Config agent installs a basic SoftwareRecipe via GuestPolicy.
 func TestSoftwareRecipeInstall(t *testing.T) {
+	t.Parallel()
+
 	tests := softwareRecipeTestCases()
 
 	for _, tt := range tests {
@@ -222,6 +224,8 @@ func TestSoftwareRecipeInstall(t *testing.T) {
 
 // TestSoftwareRecipeSteps verifies that the OS Config agent executes all SoftwareRecipe steps via GuestPolicy.
 func TestSoftwareRecipeSteps(t *testing.T) {
+	t.Parallel()
+
 	tests := softwareRecipeTestCases()
 
 	for _, tt := range tests {

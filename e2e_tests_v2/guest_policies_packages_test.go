@@ -289,6 +289,8 @@ func createPackageGuestPolicy(vm *gcp.VM, packageName, desiredState string, repo
 // TestGuestPoliciesPackageInstallDoesNotUpdate verifies that a package with DesiredState: INSTALLED
 // does not overwrite or update an older version that is already installed on the VM.
 func TestGuestPoliciesPackageInstallDoesNotUpdate(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range guestPolicyOSTargets {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -329,6 +331,8 @@ func TestGuestPoliciesPackageInstallDoesNotUpdate(t *testing.T) {
 // TestGuestPoliciesPackageUpdate verifies that a package with DesiredState: UPDATED
 // upgrades an existing older version to the newer version available in the repository.
 func TestGuestPoliciesPackageUpdate(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range guestPolicyOSTargets {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -363,6 +367,8 @@ func TestGuestPoliciesPackageUpdate(t *testing.T) {
 // TestGuestPoliciesPackageRemoval verifies that a package with DesiredState: REMOVED
 // uninstalls an existing package from the VM.
 func TestGuestPoliciesPackageRemoval(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range guestPolicyOSTargets {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -396,6 +402,8 @@ func TestGuestPoliciesPackageRemoval(t *testing.T) {
 // TestGuestPoliciesPackageInstallation verifies that a package with DesiredState: INSTALLED
 // is installed on a VM where it was not previously present.
 func TestGuestPoliciesPackageInstallation(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range guestPolicyOSTargets {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

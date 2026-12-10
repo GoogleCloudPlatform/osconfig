@@ -249,6 +249,8 @@ func verifyPatchJobDoesNotRequireReboot(pj *osconfig.PatchJob) error {
 // even when a reboot is required, reporting SucceededRebootRequiredInstanceCount == 1.
 // This migrates "[PatchJob does not reboot]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchJobDoesNotReboot(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range rebootTargets {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
@@ -300,6 +302,8 @@ func TestOSPatchJobDoesNotReboot(t *testing.T) {
 // when a reboot is required, reporting SucceededInstanceCount == 1 and SucceededRebootRequiredInstanceCount == 0.
 // This migrates "[PatchJob triggers reboot]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchJobTriggersReboot(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range rebootTargets {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()

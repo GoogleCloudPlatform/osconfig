@@ -39,6 +39,8 @@ func generateAptPatchJobRequest(desc string, vm *gcp.VM, apt *osconfig.AptSettin
 // This migrates "[APT dist-upgrade, excludes]" and "[APT dist-upgrade, exclusive packages]"
 // from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchApt(t *testing.T) {
+	t.Parallel()
+
 	aptSettingsCases := []struct {
 		name     string
 		settings *osconfig.AptSettings
@@ -144,6 +146,8 @@ apt-get update || true
 // ("E: Packages were downgraded and -y was used without --allow-downgrades.") and verifies that the agent
 // automatically retries with --allow-downgrades.
 func TestOSPatchAptDowngrade(t *testing.T) {
+	t.Parallel()
+
 	targets := gcp.WithTargetsMetadata(gcp.DebianTargets, map[string]string{
 		gcp.MetadataKeyLinuxStartupScript: aptDowngradeStartupScript(),
 	})
