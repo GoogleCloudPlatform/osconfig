@@ -61,17 +61,18 @@ var (
 
 // InstalledPackages represents packages collected by the agent and exported to guest attributes.
 type InstalledPackages struct {
-	Yum    []*PackageInfo `json:"yum,omitempty"`
-	Rpm    []*PackageInfo `json:"rpm,omitempty"`
-	Apt    []*PackageInfo `json:"apt,omitempty"`
-	Deb    []*PackageInfo `json:"deb,omitempty"`
-	Zypper []*PackageInfo `json:"zypper,omitempty"`
-	COS    []*PackageInfo `json:"cos,omitempty"`
-	Gem    []*PackageInfo `json:"gem,omitempty"`
-	Pip    []*PackageInfo `json:"pip,omitempty"`
-	GooGet []*PackageInfo `json:"googet,omitempty"`
-	WUA    []*WUAPackage  `json:"wua,omitempty"`
-	QFE    []*QFEPackage  `json:"qfe,omitempty"`
+	Yum                []*PackageInfo        `json:"yum,omitempty"`
+	Rpm                []*PackageInfo        `json:"rpm,omitempty"`
+	Apt                []*PackageInfo        `json:"apt,omitempty"`
+	Deb                []*PackageInfo        `json:"deb,omitempty"`
+	Zypper             []*PackageInfo        `json:"zypper,omitempty"`
+	COS                []*PackageInfo        `json:"cos,omitempty"`
+	Gem                []*PackageInfo        `json:"gem,omitempty"`
+	Pip                []*PackageInfo        `json:"pip,omitempty"`
+	GooGet             []*PackageInfo        `json:"googet,omitempty"`
+	WUA                []*WUAPackage         `json:"wua,omitempty"`
+	QFE                []*QFEPackage         `json:"qfe,omitempty"`
+	WindowsApplication []*WindowsApplication `json:"windowsApplication,omitempty"`
 }
 
 // PackageTypes returns a sorted list of all package manager types that have at least one installed package.
@@ -159,6 +160,14 @@ type QFEPackage struct {
 	HotFixID string `json:"HotFixID"`
 }
 
+// WindowsApplication describes an installed Windows application from the registry.
+type WindowsApplication struct {
+	DisplayName    string         `json:"DisplayName"`
+	DisplayVersion string         `json:"DisplayVersion"`
+	Publisher      string         `json:"Publisher"`
+	InstallDate    *osconfig.Date `json:"InstallDate,omitempty"`
+}
+
 // HasPackages checks if all packages with the given names exist in any package list.
 func (pkgs *InstalledPackages) HasPackages(names ...string) bool {
 	if pkgs == nil {
@@ -185,10 +194,11 @@ func (pkgs *InstalledPackages) HasPackage(name string) bool {
 	return pkgs.HasPackages(name)
 }
 
-// HasPackageIn checks if a package with the given name exists under a specific package manager.
-func (pkgs *InstalledPackages) HasPackageIn(manager, name string) bool {
+// GetPackageVersionIn returns the version of a package with the given name under a specific package manager,
+// and a boolean indicating whether the package was found.
+func (pkgs *InstalledPackages) GetPackageVersionIn(manager, name string) (string, bool) {
 	if pkgs == nil {
-		return false
+		return "", false
 	}
 	target := strings.ToLower(strings.TrimSpace(name))
 	var list []*PackageInfo
@@ -213,10 +223,16 @@ func (pkgs *InstalledPackages) HasPackageIn(manager, name string) bool {
 
 	for _, p := range list {
 		if p != nil && strings.ToLower(strings.TrimSpace(p.Name)) == target {
-			return true
+			return p.Version, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// HasPackageIn checks if a package with the given name exists under a specific package manager.
+func (pkgs *InstalledPackages) HasPackageIn(manager, name string) bool {
+	_, ok := pkgs.GetPackageVersionIn(manager, name)
+	return ok
 }
 
 // AllPackageNames returns all package names collected across all package managers.
@@ -254,6 +270,29 @@ func (pkgs *InstalledPackages) HasQFE() bool {
 // HasWUA returns true if there is at least one WUA package reported.
 func (pkgs *InstalledPackages) HasWUA() bool {
 	return pkgs != nil && len(pkgs.WUA) > 0
+}
+
+// HasWindowsApplications checks if all Windows applications with the given display names exist in WindowsApplication.
+func (pkgs *InstalledPackages) HasWindowsApplications(names ...string) bool {
+	if pkgs == nil {
+		return false
+	}
+	if len(names) == 0 {
+		return true
+	}
+	installed := make(map[string]bool)
+	for _, app := range pkgs.WindowsApplication {
+		if app != nil && app.DisplayName != "" {
+			installed[strings.ToLower(strings.TrimSpace(app.DisplayName))] = true
+		}
+	}
+	for _, name := range names {
+		target := strings.ToLower(strings.TrimSpace(name))
+		if !installed[target] {
+			return false
+		}
+	}
+	return true
 }
 
 // ExtractInstalledPackages extracts installed package information from an OS Config Inventory object.
@@ -310,6 +349,14 @@ func ExtractInstalledPackages(inv *osconfig.Inventory) *InstalledPackages {
 		if pkg.QfePackage != nil {
 			pkgs.QFE = append(pkgs.QFE, &QFEPackage{
 				HotFixID: pkg.QfePackage.HotFixId,
+			})
+		}
+		if pkg.WindowsApplication != nil {
+			pkgs.WindowsApplication = append(pkgs.WindowsApplication, &WindowsApplication{
+				DisplayName:    pkg.WindowsApplication.DisplayName,
+				DisplayVersion: pkg.WindowsApplication.DisplayVersion,
+				Publisher:      pkg.WindowsApplication.Publisher,
+				InstallDate:    pkg.WindowsApplication.InstallDate,
 			})
 		}
 	}
@@ -852,6 +899,11 @@ func (test *Test) CreateGuestPolicy(vm *gcp.VM, policy *osconfigv1beta.GuestPoli
 	test.t.Helper()
 
 	policyID := vm.Name
+	if policy.Assignment == nil {
+		policy.Assignment = &osconfigv1beta.Assignment{
+			InstanceNamePrefixes: []string{vm.Name},
+		}
+	}
 	policyName := fmt.Sprintf("projects/%s/guestPolicies/%s", test.Project, policyID)
 
 	test.t.Cleanup(func() {
@@ -891,6 +943,97 @@ func (test *Test) WaitForPackageInManager(vm *gcp.VM, manager, pkgName string) e
 	})
 }
 
+type versionPredicate func(version string) error
+
+func (test *Test) waitForPackageVersion(vm *gcp.VM, manager, pkgName, desc string, predicate versionPredicate) (*osconfig.Inventory, error) {
+	test.t.Helper()
+
+	test.t.Logf("Waiting for package %q (%s) %s on %q", pkgName, manager, desc, vm.Name)
+
+	var result *osconfig.Inventory
+	err := gcp.PollUntil(test.Context, test.Suite.Config.PollInterval, fmt.Sprintf("package %q %s on %s", pkgName, desc, vm.Name), func(ctx context.Context) (string, bool, error) {
+		inv, err := test.Suite.Compute.GetInventory(ctx, vm.Project, vm.Zone, vm.Name, "FULL")
+		if err != nil {
+			if gcp.IsNotFound(err) || gcp.IsTransientComputeError(err) {
+				return fmt.Sprintf("inventory not yet published (%v)", err), false, nil
+			}
+			return "", false, fmt.Errorf("read inventory: %w", err)
+		}
+
+		pkgs := ExtractInstalledPackages(inv)
+		version, ok := pkgs.GetPackageVersionIn(manager, pkgName)
+		if !ok {
+			return fmt.Sprintf("package %q not yet in %s inventory (total items: %d)", pkgName, manager, len(inv.Items)), false, nil
+		}
+		if err := predicate(version); err != nil {
+			return err.Error(), false, nil
+		}
+
+		result = inv
+		return fmt.Sprintf("package %q installed with version %q", pkgName, version), true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return result, nil
+}
+
+// WaitForPackageVersion polls the OS Config Inventory API until pkgName is installed under manager with wantVersion.
+func (test *Test) WaitForPackageVersion(vm *gcp.VM, manager, pkgName, wantVersion string) (*osconfig.Inventory, error) {
+	test.t.Helper()
+	return test.waitForPackageVersion(vm, manager, pkgName, fmt.Sprintf("version %q", wantVersion), func(version string) error {
+		if version != wantVersion {
+			return fmt.Errorf("package %q has version %q, want %q", pkgName, version, wantVersion)
+		}
+		return nil
+	})
+}
+
+// WaitForPackageVersionChanged polls the OS Config Inventory API until pkgName is installed under manager with a version that differs from oldVersion.
+func (test *Test) WaitForPackageVersionChanged(vm *gcp.VM, manager, pkgName, oldVersion string) (*osconfig.Inventory, error) {
+	test.t.Helper()
+	return test.waitForPackageVersion(vm, manager, pkgName, fmt.Sprintf("version changed from %q", oldVersion), func(version string) error {
+		if version == oldVersion {
+			return fmt.Errorf("package %q still at old version %q", pkgName, version)
+		}
+		return nil
+	})
+}
+
+// GetSerialOutput returns the instance's serial port 1 output.
+func (test *Test) GetSerialOutput(vm *gcp.VM) (string, error) {
+	test.t.Helper()
+	return test.Suite.Compute.SerialOutput(test.Context, vm.Project, vm.Zone, vm.Name)
+}
+
+// WaitForGuestAttribute polls the instance until the guest attribute at queryPath is present.
+func (test *Test) WaitForGuestAttribute(vm *gcp.VM, queryPath string) error {
+	test.t.Helper()
+
+	test.t.Logf("Waiting for guest attribute %q on %q", queryPath, vm.Name)
+
+	return gcp.PollUntil(test.Context, test.Suite.Config.PollInterval, fmt.Sprintf("guest attribute %s on %s", queryPath, vm.Name), func(ctx context.Context) (string, bool, error) {
+		entries, err := test.Suite.Compute.GetGuestAttributes(ctx, vm.Project, vm.Zone, vm.Name, queryPath)
+		if err != nil {
+			if gcp.IsNotFound(err) || gcp.IsTransientComputeError(err) {
+				return fmt.Sprintf("guest attribute %q not yet present (%v)", queryPath, err), false, nil
+			}
+			return "", false, fmt.Errorf("read guest attribute %q: %w", queryPath, err)
+		}
+		if len(entries) == 0 {
+			return fmt.Sprintf("guest attribute %q empty", queryPath), false, nil
+		}
+		return fmt.Sprintf("found %d entries (first value=%q)", len(entries), entries[0].Value), true, nil
+	})
+}
+
+// AddMetadata updates or adds metadata items on the given VM.
+func (test *Test) AddMetadata(vm *gcp.VM, metadata map[string]string) error {
+	test.t.Helper()
+	test.t.Logf("Updating metadata on VM %q", vm.Name)
+	return test.Suite.Compute.AddInstanceMetadata(test.Context, vm.Project, vm.Zone, vm.Name, metadata)
+}
 func resourceName(runID, testName, attempt string) string {
 	base := labelValue(fmt.Sprintf("inv-%s-%s", runID, testName))
 	if len(base) > 53 {
