@@ -9,7 +9,6 @@ import (
 	"io"
 	"reflect"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/GoogleCloudPlatform/osconfig/agentconfig"
@@ -56,14 +55,14 @@ func write(ctx context.Context, state *inventory.InstanceInventory, url string) 
 		switch f.Kind() {
 		case reflect.String:
 			clog.Debugf(ctx, "postAttribute %s: %+v", u, f)
-			if err := attributes.PostAttribute(u, strings.NewReader(f.String())); err != nil {
+			if err := attributes.PostAttribute(ctx, u, f.String()); err != nil {
 				clog.Errorf(ctx, "postAttribute error: %v", err)
 			}
 		case reflect.Ptr:
 			switch reflect.Indirect(f).Kind() {
 			case reflect.Struct:
 				clog.Debugf(ctx, "postAttributeCompressed %s", u)
-				if err := attributes.PostAttributeCompressed(u, f.Interface()); err != nil {
+				if err := attributes.PostAttributeCompressed(ctx, u, f.Interface()); err != nil {
 					clog.Errorf(ctx, "postAttributeCompressed error: %v", err)
 				}
 			}
