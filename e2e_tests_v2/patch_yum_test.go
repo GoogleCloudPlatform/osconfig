@@ -27,39 +27,6 @@ import (
 	"google.golang.org/api/osconfig/v1"
 )
 
-var yumTestCases = []patchJobTestCase{
-	{
-		name:        "rhel-8",
-		image:       "projects/rhel-cloud/global/images/family/rhel-8",
-		machineType: "e2-standard-4",
-		timeout:     40 * time.Minute,
-	},
-	{
-		name:        "rhel-9",
-		image:       "projects/rhel-cloud/global/images/family/rhel-9",
-		machineType: "e2-standard-4",
-		timeout:     40 * time.Minute,
-	},
-	{
-		name:        "centos-stream-9",
-		image:       "projects/centos-cloud/global/images/family/centos-stream-9",
-		machineType: "e2-standard-4",
-		timeout:     40 * time.Minute,
-	},
-	{
-		name:        "rocky-linux-8",
-		image:       "projects/rocky-linux-cloud/global/images/family/rocky-linux-8-optimized-gcp",
-		machineType: "e2-standard-4",
-		timeout:     40 * time.Minute,
-	},
-	{
-		name:        "rocky-linux-9",
-		image:       "projects/rocky-linux-cloud/global/images/family/rocky-linux-9-optimized-gcp",
-		machineType: "e2-standard-4",
-		timeout:     40 * time.Minute,
-	},
-}
-
 func generateYumPatchJobRequest(desc string, vm *gcp.VM, yum *osconfig.YumSettings, timeout time.Duration) *osconfig.ExecutePatchJobRequest {
 	return generateExecutePatchJobRequest(desc, vm, &osconfig.PatchConfig{
 		RebootConfig: "DEFAULT",
@@ -93,30 +60,35 @@ func TestOSPatchYum(t *testing.T) {
 	}
 
 	for _, sc := range yumSettingsCases {
-		for _, tc := range yumTestCases {
-			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.name), func(t *testing.T) {
+		for _, tc := range gcp.RHELBasedTargets {
+			t.Run(fmt.Sprintf("%s/%s", sc.name, tc.Name), func(t *testing.T) {
 				t.Parallel()
 
-				test := testenv.New(t, tc.timeout)
+				test := testenv.New(t, tc.Timeout)
 
-				var vm *gcp.VM
+				var (
+					vm  *gcp.VM
+					job *osconfig.PatchJob
+					err error
+				)
+
 				test.Step("create VM", func(ctx context.Context) error {
-					var err error
-					vm, err = test.CreateVM(tc.image, tc.machineType, generateVmMetadata(tc.extraMeta))
+					vm, err = test.CreateVM(tc.Image, tc.MachineType, generateVmMetadata(tc.ExtraMetadata))
 					return err
 				})
 
 				test.Step("wait for OS Config agent ready", func(ctx context.Context) error {
-					_, err := test.WaitForInventory(vm)
+					_, err = test.WaitForInventory(vm)
 					return err
 				})
 
-				test.Step("execute and await patch job with YUM settings", func(ctx context.Context) error {
-					req := generateYumPatchJobRequest(fmt.Sprintf("e2e yum %s patch job test", sc.name), vm, sc.settings, tc.timeout)
-					job, err := test.ExecutePatchJob(req)
-					if err != nil {
-						return err
-					}
+				test.Step("execute patch job with YUM settings", func(ctx context.Context) error {
+					req := generateYumPatchJobRequest(fmt.Sprintf("e2e yum %s patch job test", sc.name), vm, sc.settings, tc.Timeout)
+					job, err = test.ExecutePatchJob(req)
+					return err
+				})
+
+				test.Step("wait for patch job completion", func(ctx context.Context) error {
 					pj, err := test.WaitForPatchJob(job.Name)
 					if err != nil {
 						return err
