@@ -247,6 +247,12 @@ while ( ! (Test-Path c:\osconfig-copy-test) ) {
 while ( ! (Test-Path c:\tar-test\tar\test.txt) ) {
   sleep 1
 }
+while ( ! (Test-Path c:\zip-test\zip\test.txt) ) {
+  sleep 1
+}
+while ( ! (Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*Google Chrome*' }) ) {
+  sleep 1
+}
 `
 		return StartupScript(image, "", windowsWaitForRestartScript+stepsCheck+windowsRecipeDBLoopScript(recipeName))
 	}
