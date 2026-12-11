@@ -15,6 +15,7 @@
 package testenv
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,6 +24,27 @@ import (
 )
 
 const testResourceBucket = "osconfig-agent-end2end-test-resources"
+
+// BuildMetadataPolicyJSON builds the JSON value for the gce-software-declaration metadata key.
+func BuildMetadataPolicyJSON(recipeName string) (string, error) {
+	if strings.TrimSpace(recipeName) == "" {
+		return "", errors.New("recipe name is required")
+	}
+	payload := struct {
+		SoftwareRecipes []*osconfigv1beta.SoftwareRecipe `json:"softwareRecipes"`
+	}{
+		SoftwareRecipes: []*osconfigv1beta.SoftwareRecipe{
+			{
+				Name: recipeName,
+			},
+		},
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("marshal software declaration JSON: %w", err)
+	}
+	return string(data), nil
+}
 
 // BuildRecipeInstallPolicy builds a GuestPolicy containing an empty SoftwareRecipe with the given name.
 func BuildRecipeInstallPolicy(recipeName string) (*osconfigv1beta.GuestPolicy, error) {
