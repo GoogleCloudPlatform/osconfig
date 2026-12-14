@@ -18,6 +18,8 @@ package e2etests_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,7 +77,8 @@ func osPolicyExecWindowsTestCases() []ospoliciesExecWindowsTestCase {
 }
 
 // buildWindowsExecOSPolicyAssignment constructs the OSPolicyAssignment for testing Exec policies on Windows.
-// It validates and enforces execution of cmd and PowerShell scripts from GCS, remote URI, local path, inline scripts, and output file capture.
+// It validates and enforces execution of cmd and PowerShell scripts from GCS, remote URI, local path, inline scripts
+// (including Interpreter set to NONE), output file capture, and non-compliant/error outcomes.
 func buildWindowsExecOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignment {
 	return &osconfig.OSPolicyAssignment{
 		InstanceFilter: &osconfig.OSPolicyAssignmentInstanceFilter{
@@ -242,6 +245,19 @@ func buildWindowsExecOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignm
 								},
 							},
 							{
+								Id: "exec-script-none",
+								Exec: &osconfig.OSPolicyResourceExecResource{
+									Validate: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "if exist C:\\none_test.txt exit 100\nexit 101",
+										Interpreter: "NONE",
+									},
+									Enforce: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "echo \"\" > C:\\none_test.txt\nexit 100",
+										Interpreter: "NONE",
+									},
+								},
+							},
+							{
 								Id: "exec-output-too-large",
 								Exec: &osconfig.OSPolicyResourceExecResource{
 									Validate: &osconfig.OSPolicyResourceExecResourceExec{
@@ -259,14 +275,149 @@ func buildWindowsExecOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignm
 					},
 				},
 			},
+			{
+				Id:   "exec-non-compliant",
+				Mode: "ENFORCEMENT",
+				ResourceGroups: []*osconfig.OSPolicyResourceGroup{
+					{
+						Resources: []*osconfig.OSPolicyResource{
+							{
+								Id: "exec-enforce-noop",
+								Exec: &osconfig.OSPolicyResourceExecResource{
+									Validate: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "if exist C:\\non_compliant_test.txt exit 100\nexit 101",
+										Interpreter: "SHELL",
+									},
+									Enforce: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "exit 100",
+										Interpreter: "SHELL",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			{
+				Id:   "exec-script-error",
+				Mode: "ENFORCEMENT",
+				ResourceGroups: []*osconfig.OSPolicyResourceGroup{
+					{
+						Resources: []*osconfig.OSPolicyResource{
+							{
+								Id: "exec-enforce-error",
+								Exec: &osconfig.OSPolicyResourceExecResource{
+									Validate: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "exit 101",
+										Interpreter: "SHELL",
+									},
+									Enforce: &osconfig.OSPolicyResourceExecResourceExec{
+										Script:      "exit 1",
+										Interpreter: "SHELL",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	}
 }
 
+// isWindowsExecReportValid checks that the report contains the expected COMPLIANT and NON_COMPLIANT outcomes
+// across all three Windows ExecResource policies.
+func isWindowsExecReportValid(rep *osconfig.OSPolicyAssignmentReport) (string, bool) {
+	const wantPolicies = 3
+	if rep == nil || len(rep.OsPolicyCompliances) != wantPolicies {
+		got := 0
+		if rep != nil {
+			got = len(rep.OsPolicyCompliances)
+		}
+		return fmt.Sprintf("waiting for %d os policy compliances, got %d", wantPolicies, got), false
+	}
+
+	byID := make(map[string]*osconfig.OSPolicyAssignmentReportOSPolicyCompliance, len(rep.OsPolicyCompliances))
+	for _, comp := range rep.OsPolicyCompliances {
+		byID[comp.OsPolicyId] = comp
+	}
+
+	// 1. Verify "windowsexecresource" policy and all 9 resources (including exec-script-none) are COMPLIANT.
+	mainPolicy, ok := byID["windowsexecresource"]
+	if !ok {
+		return "missing windowsexecresource policy in report", false
+	}
+	if mainPolicy.ComplianceState != "COMPLIANT" {
+		return fmt.Sprintf("os policy %q in state %s", mainPolicy.OsPolicyId, mainPolicy.ComplianceState), false
+	}
+	if len(mainPolicy.OsPolicyResourceCompliances) != 9 {
+		return fmt.Sprintf("waiting for 9 resource compliances in windowsexecresource, got %d", len(mainPolicy.OsPolicyResourceCompliances)), false
+	}
+	for _, res := range mainPolicy.OsPolicyResourceCompliances {
+		if res.ComplianceState != "COMPLIANT" {
+			return fmt.Sprintf("resource %q in state %s", res.OsPolicyResourceId, res.ComplianceState), false
+		}
+	}
+
+	// 2. Verify "exec-non-compliant" policy and "exec-enforce-noop" resource are NON_COMPLIANT.
+	nonCompPolicy, ok := byID["exec-non-compliant"]
+	if !ok {
+		return "missing exec-non-compliant policy in report", false
+	}
+	if nonCompPolicy.ComplianceState != "NON_COMPLIANT" {
+		return fmt.Sprintf("os policy %q in state %s, want NON_COMPLIANT", nonCompPolicy.OsPolicyId, nonCompPolicy.ComplianceState), false
+	}
+	if len(nonCompPolicy.OsPolicyResourceCompliances) != 1 || nonCompPolicy.OsPolicyResourceCompliances[0].ComplianceState != "NON_COMPLIANT" {
+		return "exec-enforce-noop resource not yet NON_COMPLIANT", false
+	}
+
+	// 3. Verify "exec-script-error" policy and "exec-enforce-error" resource are NON_COMPLIANT with exit code 1 error message.
+	errPolicy, ok := byID["exec-script-error"]
+	if !ok {
+		return "missing exec-script-error policy in report", false
+	}
+	if errPolicy.ComplianceState != "NON_COMPLIANT" {
+		return fmt.Sprintf("os policy %q in state %s, want NON_COMPLIANT", errPolicy.OsPolicyId, errPolicy.ComplianceState), false
+	}
+	if len(errPolicy.OsPolicyResourceCompliances) != 1 || errPolicy.OsPolicyResourceCompliances[0].ComplianceState != "NON_COMPLIANT" {
+		return "exec-enforce-error resource not yet NON_COMPLIANT", false
+	}
+	var hasExitCodeErr bool
+	for _, step := range errPolicy.OsPolicyResourceCompliances[0].ConfigSteps {
+		if strings.Contains(step.ErrorMessage, "unexpected return code from enforce: 1") {
+			hasExitCodeErr = true
+			break
+		}
+	}
+	if !hasExitCodeErr {
+		return "exec-enforce-error missing expected exit code 1 error message in ConfigSteps", false
+	}
+
+	return "all Windows exec policies verified (COMPLIANT and NON_COMPLIANT)", true
+}
+
+// waitForWindowsExecPolicyReport polls the OS policy assignment report until all expected COMPLIANT
+// and NON_COMPLIANT outcomes are verified.
+func waitForWindowsExecPolicyReport(ctx context.Context, test *testenv.Test, vm *gcp.VM) error {
+	assignmentID := vm.Name
+	return gcp.PollUntil(ctx, test.Suite.Config.PollInterval, fmt.Sprintf("windows exec policy report for %s on %s", assignmentID, vm.Name), func(ctx context.Context) (string, bool, error) {
+		rep, err := test.Suite.Compute.GetOSPolicyAssignmentReport(ctx, vm.Project, vm.Zone, vm.Name, assignmentID)
+		if err != nil {
+			if gcp.IsNotFound(err) || gcp.IsTransientComputeError(err) {
+				return fmt.Sprintf("report not yet available (%v)", err), false, nil
+			}
+			return "", false, fmt.Errorf("failed to read os policy assignment report: %w", err)
+		}
+
+		msg, ok := isWindowsExecReportValid(rep)
+		return msg, ok, nil
+	})
+}
+
 // TestOSPolicyExecResourceWindows verifies that the OS Config agent enforces Exec resource policies on Windows:
-// executing cmd and PowerShell scripts from GCS, remote URI, local path, and inline content, and capturing output.
+// executing cmd and PowerShell scripts from GCS, remote URI, local path, and inline content (including NONE interpreter),
+// capturing output, and reporting NON_COMPLIANT when enforcement fails to reach desired state or exits with an error code.
 func TestOSPolicyExecResourceWindows(t *testing.T) {
-	const wantCompliances = 1
 	tests := osPolicyExecWindowsTestCases()
 
 	for _, tt := range tests {
@@ -297,7 +448,7 @@ func TestOSPolicyExecResourceWindows(t *testing.T) {
 			})
 
 			test.Step("wait for os policy compliance report", func(ctx context.Context) error {
-				return test.WaitForOSPolicyCompliance(vm, wantCompliances)
+				return waitForWindowsExecPolicyReport(ctx, test, vm)
 			})
 		})
 	}
