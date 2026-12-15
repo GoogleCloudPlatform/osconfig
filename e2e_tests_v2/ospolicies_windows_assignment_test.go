@@ -113,9 +113,9 @@ func buildInitialWindowsOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssi
 }
 
 // buildUpdatedWindowsOSPolicyAssignment constructs the updated OSPolicyAssignment for a Windows VM:
-// 1. "assignment-update-policy" updates C:\config.txt to "v2" (CONTENTS_MATCH), verifies its content is "v2",
-//    and changes GooGet package "certgen" to REMOVED.
-// 2. "resource-conflict-policy" defines two conflicting FileResource entries targeting C:\conflict.txt.
+//  1. "assignment-update-policy" updates C:\config.txt to "v2" (CONTENTS_MATCH), verifies its content is "v2",
+//     and changes GooGet package "certgen" to REMOVED.
+//  2. "resource-conflict-policy" defines two conflicting FileResource entries targeting C:\conflict.txt.
 func buildUpdatedWindowsOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignment {
 	return &osconfig.OSPolicyAssignment{
 		InstanceFilter: &osconfig.OSPolicyAssignmentInstanceFilter{
