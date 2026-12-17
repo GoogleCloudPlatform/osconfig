@@ -134,9 +134,6 @@ func InstallOSConfigDeb(image string) string {
 sleep 10
 systemctl stop google-osconfig-agent
 
-# disable the backports repo for debian-11
-sed -i 's/^.*debian bullseye-backports main.*$//g' /etc/apt/sources.list
-
 # install gnupg2 if not exist
 apt-get update
 apt-get install -y gnupg2
@@ -329,20 +326,14 @@ func GetDebOsName(image string) string {
 	return ""
 }
 
-// DowngradeBullseyeAptImages is a single image that are used for testing downgrade case with apt-get
-var DowngradeBullseyeAptImages = map[string]string{
-	"debian-cloud/debian-11": "projects/debian-cloud/global/images/debian-11-bullseye-v20231010",
+// DowngradeBookwormAptImages is a single image that is used for testing downgrade case with apt-get
+var DowngradeBookwormAptImages = map[string]string{
+	"debian-cloud/debian-12": "projects/debian-cloud/global/images/family/debian-12",
 }
 
 // HeadBusterAptImages empty for now as debian-10 wil reach EOL and some of its repos are not reachable anymore.
 var HeadBusterAptImages = map[string]string{
 	// Debian images.
-}
-
-// HeadBullseyeAptImages is a map of names to image paths for public debian-11 images
-var HeadBullseyeAptImages = map[string]string{
-	// Debian images.
-	"debian-cloud/debian-11": "projects/debian-cloud/global/images/family/debian-11",
 }
 
 // HeadBookwormAptImages is a map of names to image paths for public debian-12 images
@@ -438,9 +429,6 @@ var HeadELImages = func() (newMap map[string]string) {
 var HeadAptImages = func() (newMap map[string]string) {
 	newMap = make(map[string]string)
 	for k, v := range HeadBusterAptImages {
-		newMap[k] = v
-	}
-	for k, v := range HeadBullseyeAptImages {
 		newMap[k] = v
 	}
 	for k, v := range HeadBookwormAptImages {
