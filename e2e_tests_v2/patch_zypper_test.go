@@ -39,6 +39,8 @@ func generateZypperPatchJobRequest(desc string, vm *gcp.VM, zypper *osconfig.Zyp
 // This migrates "[Zypper excludes, WithOptional, WithUpdate, Categories and Severities]"
 // and "[Zypper exclusivePatches]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchZypper(t *testing.T) {
+	t.Parallel()
+
 	zypperSettingsCases := []struct {
 		name     string
 		settings *osconfig.ZypperSettings

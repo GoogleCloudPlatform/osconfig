@@ -77,7 +77,7 @@ func osPolicyExecLinuxTestCases() []ospoliciesExecLinuxTestCase {
 		{
 			name:        "rhel-8",
 			image:       "projects/rhel-cloud/global/images/family/rhel-8",
-			machineType: "e2-medium",
+			machineType: "e2-standard-2",
 			timeout:     25 * time.Minute,
 		},
 		{
@@ -269,6 +269,8 @@ func buildLinuxExecOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignmen
 // TestOSPolicyExecResourceLinux verifies that the OS Config agent enforces Exec resource policies on Linux:
 // executing scripts and binaries from GCS, remote URI, local path, and inline content, and capturing output.
 func TestOSPolicyExecResourceLinux(t *testing.T) {
+	t.Parallel()
+
 	const wantCompliances = 1
 	tests := osPolicyExecLinuxTestCases()
 

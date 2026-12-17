@@ -91,6 +91,8 @@ func prePostMetadata(tc gcp.OSTarget) map[string]string {
 // for both Linux and Windows instances using local and GCS-hosted scripts.
 // This migrates "[PatchJob runs pre-step and post-step]" from e2e_tests/test_suites/patch/patch.go.
 func TestOSPatchPrePostSteps(t *testing.T) {
+	t.Parallel()
+
 	for _, tc := range gcp.AllTargets {
 		t.Run(tc.Name, func(t *testing.T) {
 			t.Parallel()
