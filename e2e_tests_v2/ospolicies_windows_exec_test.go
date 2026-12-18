@@ -19,7 +19,6 @@ package e2etests_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/gcp"
 	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/testenv"
@@ -41,38 +40,6 @@ exit 100
 '@ | Out-File -Encoding ASCII /enforce.cmd
 'if (Test-Path $Args[0]) {exit 100}; exit 101' > /validate.ps1
 'New-Item -ItemType File -Path $Args[0]; exit 100' > /enforce.ps1`
-
-type ospoliciesExecWindowsTestCase struct {
-	name        string
-	image       string
-	machineType string
-	timeout     time.Duration
-}
-
-// osPolicyExecWindowsTestCases returns the list of test cases for Exec policy tests on Windows.
-func osPolicyExecWindowsTestCases() []ospoliciesExecWindowsTestCase {
-	return []ospoliciesExecWindowsTestCase{
-		// Windows Server
-		{
-			name:        "windows-2016",
-			image:       "projects/windows-cloud/global/images/family/windows-2016",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-		{
-			name:        "windows-2019",
-			image:       "projects/windows-cloud/global/images/family/windows-2019",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-		{
-			name:        "windows-2022",
-			image:       "projects/windows-cloud/global/images/family/windows-2022",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-	}
-}
 
 // buildWindowsExecOSPolicyAssignment constructs the OSPolicyAssignment for testing Exec policies on Windows.
 // It validates and enforces execution of cmd and PowerShell scripts from GCS, remote URI, local path, inline scripts, and output file capture.
@@ -267,23 +234,22 @@ func buildWindowsExecOSPolicyAssignment(vmName string) *osconfig.OSPolicyAssignm
 // executing cmd and PowerShell scripts from GCS, remote URI, local path, and inline content, and capturing output.
 func TestOSPolicyExecResourceWindows(t *testing.T) {
 	const wantCompliances = 1
-	tests := osPolicyExecWindowsTestCases()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tt := range gcp.WindowsTargets {
+		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 
-			test := testenv.New(t, tt.timeout)
+			test := testenv.New(t, tt.Timeout)
 
 			var vm *gcp.VM
 			test.Step("create VM", func(ctx context.Context) error {
-				scriptKey, scriptContent := gcp.StartupScript(tt.image, ensureWindowsExecTestStateScript, "")
+				scriptKey, scriptContent := gcp.StartupScript(tt.Image, ensureWindowsExecTestStateScript, "")
 				customMetadata := map[string]string{
 					"osconfig-disabled-features": "guestpolicies",
 					scriptKey:                    scriptContent,
 				}
 				var err error
-				vm, err = test.CreateVM(tt.image, tt.machineType, customMetadata)
+				vm, err = test.CreateVM(tt.Image, tt.MachineType, customMetadata)
 				return err
 			})
 
