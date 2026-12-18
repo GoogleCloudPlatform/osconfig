@@ -18,8 +18,8 @@ package e2etests_test
 
 import (
 	"context"
+	"slices"
 	"testing"
-	"time"
 
 	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/gcp"
 	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/testenv"
@@ -27,147 +27,8 @@ import (
 
 const defaultMetadataRecipeName = "testrecipe"
 
-type metadataPolicyTestCase struct {
-	name        string
-	image       string
-	pkgManager  string
-	machineType string
-	timeout     time.Duration
-}
-
-// metadataPolicyTestCases returns the list of test cases for metadata policy tests.
-func metadataPolicyTestCases() []metadataPolicyTestCase {
-	return []metadataPolicyTestCase{
-		// Debian
-		{
-			name:        "debian-12",
-			image:       "projects/debian-cloud/global/images/family/debian-12",
-			pkgManager:  "apt",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "debian-13",
-			image:       "projects/debian-cloud/global/images/family/debian-13",
-			pkgManager:  "apt",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		// Ubuntu
-		{
-			name:        "ubuntu-2204-lts",
-			image:       "projects/ubuntu-os-cloud/global/images/family/ubuntu-2204-lts",
-			pkgManager:  "apt",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "ubuntu-2404-lts",
-			image:       "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64",
-			pkgManager:  "apt",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		// Enterprise Linux (RHEL, CentOS Stream, Rocky Linux)
-		{
-			name:        "rhel-8",
-			image:       "projects/rhel-cloud/global/images/family/rhel-8",
-			pkgManager:  "yum",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "rhel-9",
-			image:       "projects/rhel-cloud/global/images/family/rhel-9",
-			pkgManager:  "yum",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "centos-stream-9",
-			image:       "projects/centos-cloud/global/images/family/centos-stream-9",
-			pkgManager:  "yum",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "rocky-linux-8",
-			image:       "projects/rocky-linux-cloud/global/images/family/rocky-linux-8",
-			pkgManager:  "yum",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "rocky-linux-9",
-			image:       "projects/rocky-linux-cloud/global/images/family/rocky-linux-9",
-			pkgManager:  "yum",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		// SUSE / openSUSE
-		{
-			name:        "sles-15",
-			image:       "projects/suse-cloud/global/images/family/sles-15",
-			pkgManager:  "zypper",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "opensuse-leap-15",
-			image:       "projects/opensuse-cloud/global/images/family/opensuse-leap",
-			pkgManager:  "zypper",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		// Windows Server
-		{
-			name:        "windows-2016",
-			image:       "projects/windows-cloud/global/images/family/windows-2016",
-			pkgManager:  "googet",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-		{
-			name:        "windows-2019",
-			image:       "projects/windows-cloud/global/images/family/windows-2019",
-			pkgManager:  "googet",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-		{
-			name:        "windows-2022",
-			image:       "projects/windows-cloud/global/images/family/windows-2022",
-			pkgManager:  "googet",
-			machineType: "e2-standard-4",
-			timeout:     25 * time.Minute,
-		},
-		// Container-Optimized OS (COS)
-		{
-			name:        "cos-stable",
-			image:       "projects/cos-cloud/global/images/family/cos-stable",
-			pkgManager:  "cos",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "cos-beta",
-			image:       "projects/cos-cloud/global/images/family/cos-beta",
-			pkgManager:  "cos",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-		{
-			name:        "cos-dev",
-			image:       "projects/cos-cloud/global/images/family/cos-dev",
-			pkgManager:  "cos",
-			machineType: "e2-standard-2",
-			timeout:     15 * time.Minute,
-		},
-	}
-}
-
 // createMetadataPolicyTestVM creates a VM instance configured for metadata policy testing.
-func createMetadataPolicyTestVM(test *testenv.Test, tc metadataPolicyTestCase, scriptKey, scriptContent string) (*gcp.VM, error) {
+func createMetadataPolicyTestVM(test *testenv.Test, tc gcp.OSTarget, scriptKey, scriptContent string) (*gcp.VM, error) {
 	metadata := map[string]string{
 		// Disable unused subsystems so only guestpolicies (SoftwareRecipes) runs.
 		"osconfig-disabled-features": "tasks,osinventory",
@@ -176,22 +37,22 @@ func createMetadataPolicyTestVM(test *testenv.Test, tc metadataPolicyTestCase, s
 		"osconfig-poll-interval": "1",
 		scriptKey:                scriptContent,
 	}
-	return test.CreateVM(tc.image, tc.machineType, metadata)
+	return test.CreateVM(tc.Image, tc.MachineType, metadata)
 }
 
 // TestMetadataPolicy verifies that the OS Config agent applies a configuration defined in instance metadata.
 func TestMetadataPolicy(t *testing.T) {
-	tests := metadataPolicyTestCases()
+	tests := slices.Concat(gcp.AllTargets, gcp.COSTargets)
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 
-			test := testenv.New(t, tt.timeout)
+			test := testenv.New(t, tt.Timeout)
 
 			var vm *gcp.VM
 			test.Step("create VM", func(ctx context.Context) error {
-				scriptKey, scriptContent := gcp.RecipeInstallStartupScript(tt.image, defaultMetadataRecipeName)
+				scriptKey, scriptContent := gcp.RecipeInstallStartupScript(tt.Image, defaultMetadataRecipeName)
 				var err error
 				vm, err = createMetadataPolicyTestVM(test, tt, scriptKey, scriptContent)
 				return err
