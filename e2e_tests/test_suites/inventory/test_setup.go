@@ -52,13 +52,6 @@ var (
 		timeout:     25 * time.Minute,
 	}
 
-	bullseyeAptSetup = &inventoryTestSetup{
-		packageType: []string{"deb"},
-		startup:     compute.BuildInstanceMetadataItem("startup-script", utils.InstallOSConfigDeb("debian-11")),
-		machineType: "e2-standard-2",
-		timeout:     25 * time.Minute,
-	}
-
 	bookwormAptSetup = &inventoryTestSetup{
 		packageType: []string{"deb"},
 		startup:     compute.BuildInstanceMetadataItem("startup-script", utils.InstallOSConfigDeb("debian-12")),
@@ -101,7 +94,6 @@ func headImageTestSetup() (setup []*inventoryTestSetup) {
 		el8Setup:         utils.HeadEL8Images,
 		el9Setup:         utils.HeadEL9Images,
 		busterAptSetup:   utils.HeadBusterAptImages,
-		bullseyeAptSetup: utils.HeadBullseyeAptImages,
 		bookwormAptSetup: utils.HeadBookwormAptImages,
 		suseSetup:        utils.HeadSUSEImages,
 	}
