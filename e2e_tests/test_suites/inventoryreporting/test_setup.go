@@ -113,7 +113,6 @@ var (
 
 	// apt setup
 	busterAptSetup   = createAptSetup("debian-10")
-	bullseyeAptSetup = createAptSetup("debian-11")
 	bookwormAptSetup = createAptSetup("debian-12")
 
 	yumBashInstalledCheck = func(items map[string]*osconfigpb.Inventory_Item) error {
@@ -294,7 +293,6 @@ func headImageTestSetup() (setup []*inventoryTestSetup) {
 		el8Setup:         utils.HeadEL8Images,
 		el9Setup:         utils.HeadEL9Images,
 		busterAptSetup:   utils.HeadBusterAptImages,
-		bullseyeAptSetup: utils.HeadBullseyeAptImages,
 		bookwormAptSetup: utils.HeadBookwormAptImages,
 		suseSetup:        utils.HeadSUSEImages,
 	}
