@@ -18,7 +18,6 @@ package e2etests_test
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/GoogleCloudPlatform/osconfig/e2e_tests_v2/internal/gcp"
@@ -42,9 +41,7 @@ func createMetadataPolicyTestVM(test *testenv.Test, tc gcp.OSTarget, scriptKey, 
 
 // TestMetadataPolicy verifies that the OS Config agent applies a configuration defined in instance metadata.
 func TestMetadataPolicy(t *testing.T) {
-	tests := slices.Concat(gcp.AllTargets, gcp.COSTargets)
-
-	for _, tt := range tests {
+	for _, tt := range gcp.AllTargets {
 		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 

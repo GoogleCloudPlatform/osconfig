@@ -122,8 +122,11 @@ var (
 		{Name: "cos-dev", Image: imageCOSDev, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
 	}
 
-	// AllTargets contains all supported OS targets across all families.
-	AllTargets = concatOSTargets(DebianBasedTargets, RHELBasedTargets, SLESTargets, WindowsTargets)
+	// AllPatchableTargets contains all OS targets that support OS Patch management.
+	AllPatchableTargets = concatOSTargets(DebianBasedTargets, RHELBasedTargets, SLESTargets, WindowsTargets)
+
+	// AllTargets contains all supported OS targets across all families, including COS.
+	AllTargets = concatOSTargets(AllPatchableTargets, COSTargets)
 )
 
 // OSTarget represents a standard VM image target for E2E tests.
