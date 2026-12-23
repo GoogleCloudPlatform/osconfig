@@ -1,6 +1,6 @@
 module github.com/GoogleCloudPlatform/osconfig
 
-go 1.26.11
+go 1.26.12
 
 require (
 	cloud.google.com/go/compute/metadata v0.9.0
