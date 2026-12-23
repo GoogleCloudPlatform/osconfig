@@ -81,10 +81,37 @@ chmod +x ./linux_local_pre_patch_script.sh
 `
 
 	setUpDowngradeState = `
-echo 'deb [trusted=yes check-valid-until=no] http://snapshot.debian.org/archive/debian/20190801T025637Z/ buster main' >> /etc/apt/sources.list
-echo 'Package: sudo' >> /etc/apt/preferences
-echo 'Pin: version 1.8.27-1' >> /etc/apt/preferences
-echo 'Pin-priority: 9999' >> /etc/apt/preferences
+mkdir -p /tmp/pkg/DEBIAN
+cat <<'EOF' > /tmp/pkg/DEBIAN/control
+Package: osconfig-test-downgrade
+Version: 2.0
+Architecture: all
+Maintainer: test
+Description: test
+EOF
+chmod 0755 /tmp/pkg/DEBIAN
+dpkg-deb --root-owner-group -b /tmp/pkg /tmp/pkg_2.0.deb && dpkg -i /tmp/pkg_2.0.deb
+sed -i 's/2.0/1.0/' /tmp/pkg/DEBIAN/control
+mkdir -p /var/local/apt-repo
+dpkg-deb --root-owner-group -b /tmp/pkg /var/local/apt-repo/pkg_1.0.deb
+size=$(stat -c%s /var/local/apt-repo/pkg_1.0.deb)
+md5=$(md5sum /var/local/apt-repo/pkg_1.0.deb | cut -d' ' -f1)
+sha256=$(sha256sum /var/local/apt-repo/pkg_1.0.deb | cut -d' ' -f1)
+dpkg-deb -I /var/local/apt-repo/pkg_1.0.deb control > /var/local/apt-repo/Packages
+cat <<EOF >> /var/local/apt-repo/Packages
+Filename: ./pkg_1.0.deb
+Size: $size
+MD5sum: $md5
+SHA256: $sha256
+
+EOF
+echo "deb [trusted=yes] file:/var/local/apt-repo ./" > /etc/apt/sources.list.d/local.list
+cat <<'EOF' > /etc/apt/preferences.d/downgrade
+Package: osconfig-test-downgrade
+Pin: version 1.0
+Pin-priority: 9999
+EOF
+apt-get update || true
 `
 
 	enableOsconfig  = compute.BuildInstanceMetadataItem("enable-osconfig", "true")
@@ -103,11 +130,10 @@ echo 'Pin-priority: 9999' >> /etc/apt/preferences
 
 	// apt setup
 	busterAptSetup   = createAptPatchTestSetup("debian-10")
-	bullseyeAptSetup = createAptPatchTestSetup("debian-11")
 	bookwormAptSetup = createAptPatchTestSetup("debian-12")
 
 	// apt Downgrade setup
-	bullseyeAptDowngradeSetup = createAptDowngradeSetup("debian-11")
+	bookwormAptDowngradeSetup = createAptDowngradeSetup("debian-12")
 
 	el8Setup = &patchTestSetup{
 		assertTimeout: 30 * time.Minute,
@@ -154,7 +180,7 @@ func createAptDowngradeSetup(image string) *patchTestSetup {
 	return &patchTestSetup{
 		assertTimeout: 30 * time.Minute,
 		metadata: []*computeApi.MetadataItems{
-			compute.BuildInstanceMetadataItem("startup-script", linuxRecordBoot+utils.InstallOSConfigDeb(image)+linuxLocalPrePatchScript+setUpDowngradeState),
+			compute.BuildInstanceMetadataItem("startup-script", linuxRecordBoot+setUpDowngradeState+utils.InstallOSConfigDeb(image)+linuxLocalPrePatchScript),
 			enableOsconfig,
 			disableFeatures,
 		},
@@ -181,7 +207,6 @@ func headImageTestSetup() []*patchTestSetup {
 		el8Setup:         utils.HeadEL8Images,
 		el9Setup:         utils.HeadEL9Images,
 		busterAptSetup:   utils.HeadBusterAptImages,
-		bullseyeAptSetup: utils.HeadBullseyeAptImages,
 		bookwormAptSetup: utils.HeadBookwormAptImages,
 		suseSetup:        utils.HeadSUSEImages,
 	}
@@ -204,9 +229,8 @@ func oldImageTestSetup() []*patchTestSetup {
 func aptHeadImageTestSetup() []*patchTestSetup {
 	// This maps a specific patchTestSetup to test setup names and associated images.
 	mapping := map[*patchTestSetup]map[string]string{
-		busterAptSetup:   utils.HeadBusterAptImages,
-		bullseyeAptSetup: utils.HeadBullseyeAptImages,
-		busterAptSetup:   utils.HeadBookwormAptImages,
+		busterAptSetup: utils.HeadBusterAptImages,
+		busterAptSetup: utils.HeadBookwormAptImages,
 	}
 
 	return imageTestSetup(mapping)
@@ -215,7 +239,7 @@ func aptHeadImageTestSetup() []*patchTestSetup {
 func aptDowngradeImageTestSetup() []*patchTestSetup {
 	// This maps a specific patchTestSetup to test setup names and associated images.
 	mapping := map[*patchTestSetup]map[string]string{
-		bullseyeAptDowngradeSetup: utils.DowngradeBullseyeAptImages,
+		bookwormAptDowngradeSetup: utils.DowngradeBookwormAptImages,
 	}
 
 	return imageTestSetup(mapping)
