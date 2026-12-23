@@ -51,6 +51,11 @@ const (
 	imageWindows2025     = "projects/windows-cloud/global/images/family/windows-2025"
 	imageWindows2025Core = "projects/windows-cloud/global/images/family/windows-2025-core"
 
+	// Container-Optimized OS (COS)
+	imageCOSStable = "projects/cos-cloud/global/images/family/cos-stable"
+	imageCOSBeta   = "projects/cos-cloud/global/images/family/cos-beta"
+	imageCOSDev    = "projects/cos-cloud/global/images/family/cos-dev"
+
 	// WindowsWSUSSetupScript configures local WSUS settings for Windows test VMs.
 	WindowsWSUSSetupScript = `
 $wsusServer = '192.168.0.2'
@@ -110,8 +115,18 @@ var (
 		{Name: "windows-2025-core", Image: imageWindows2025Core, MachineType: "e2-standard-4", Timeout: DefaultWindowsTimeout, ExtraMetadata: WindowsPatchMetadata},
 	}
 
-	// AllTargets contains all supported OS targets across all families.
-	AllTargets = concatOSTargets(DebianBasedTargets, RHELBasedTargets, SLESTargets, WindowsTargets)
+	// COSTargets contains all Container-Optimized OS test targets.
+	COSTargets = []OSTarget{
+		{Name: "cos-stable", Image: imageCOSStable, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
+		{Name: "cos-beta", Image: imageCOSBeta, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
+		{Name: "cos-dev", Image: imageCOSDev, MachineType: "e2-standard-2", Timeout: DefaultLinuxTimeout},
+	}
+
+	// AllPatchableTargets contains all OS targets that support OS Patch management.
+	AllPatchableTargets = concatOSTargets(DebianBasedTargets, RHELBasedTargets, SLESTargets, WindowsTargets)
+
+	// AllTargets contains all supported OS targets across all families, including COS.
+	AllTargets = concatOSTargets(AllPatchableTargets, COSTargets)
 )
 
 // OSTarget represents a standard VM image target for E2E tests.
